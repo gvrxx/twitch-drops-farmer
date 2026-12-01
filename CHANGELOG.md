@@ -2,6 +2,11 @@
 
 Each version is published on the [Releases page](https://github.com/gvrxx/twitch-drops-farmer/releases), with a Docker image tagged the same. The version the app is running shows next to its name on the dashboard.
 
+## 1.1.2 (2026-12-01)
+
+- **Claimed drop progress bars:** Claimed drops now render a full (100% green) progress bar even when Twitch no longer reports watched minutes for completed drops.
+- **Native Unraid template:** Added `unraid-template.xml` so Unraid can install and update the container natively from the Docker tab without a User Script.
+
 ## 1.1.1 (2026-12-01)
 
 Fixes false-positive "Drops live" alerts on games without active campaigns.

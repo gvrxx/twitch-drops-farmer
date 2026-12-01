@@ -192,7 +192,7 @@
   }
 
   function dropRow(d) {
-    const pct = d.required ? Math.min(100, (d.current / d.required) * 100) : 0;
+    const pct = d.claimed ? 100 : d.required ? Math.min(100, (d.current / d.required) * 100) : 0;
     const done = d.claimed || (d.required && d.current >= d.required);
     const status = d.claimed ? 'claimed' : done ? 'ready' : `${d.current}/${d.required} min`;
     return `<div class="drop${done ? ' done' : ''}">
