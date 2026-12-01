@@ -7,6 +7,7 @@ import { History } from './history.js';
 import { startServer } from './server.js';
 import { Store } from './store.js';
 import { TwitchBrowser } from './twitch.js';
+import { createWebhook } from './webhook.js';
 
 const config = loadConfig();
 const runtime = loadRuntime(config);
@@ -42,18 +43,32 @@ const loginHint = runtime.browserViewPort
   ? 'Open the browser view (button above) and log in to Twitch in the Chrome window there. Then close that window with the X at its top right, or click Done signing in. Your login is saved for next time.'
   : 'Twitch refuses logins in this automated window. Close it, run the login step (login.command or login.bat), then start the app again.';
 const gameName = (id) => store.games.get(id)?.name ?? config.games.find((g) => g.id === id)?.name ?? id;
+const webhook = createWebhook({
+  url: runtime.discordWebhookUrl,
+  notifyClaims: runtime.discordNotifyClaims,
+  log,
+});
 const farmer = new Farmer({
   browser,
   store,
   config,
   log,
   loginHint,
+  kickstartState: history,
   onChange: () => broadcast(),
   onGameFound: addGameToConfig,
+  onKickstartNeeded: (info) => {
+    webhook.sendKickstart(info);
+  },
+  onAutoStarted: (info) => {
+    webhook.sendAutoStarted(info);
+  },
   onClaim(drop, campaign) {
     const gameId = campaign?.gameId;
-    history.addClaim({ gameId, game: gameName(gameId), campaign: campaign?.name, drop: drop.benefit ?? drop.name, image: drop.image });
-    log(`Claimed ${drop.benefit ?? drop.name} (${gameName(gameId)}).`, 'success');
+    const claim = { gameId, game: gameName(gameId), campaign: campaign?.name, drop: drop.benefit ?? drop.name, image: drop.image };
+    history.addClaim(claim);
+    log(`Claimed ${claim.drop} (${claim.game}).`, 'success');
+    webhook.sendClaim(claim);
   },
   onWatch: (gameId, minutes) => history.addWatch(gameId, gameName(gameId), minutes),
 });
@@ -100,7 +115,15 @@ function snapshot() {
         })),
       }));
     const saved = config.games.find((g) => g.id === id);
-    return { id, name: game.name ?? id, boxArtURL: game.boxArtURL ?? saved?.boxArtURL, priority: selected.get(id) ?? null, dormant: farmer.dormant.get(id) ?? null, campaigns };
+    return {
+      id,
+      name: game.name ?? id,
+      boxArtURL: game.boxArtURL ?? saved?.boxArtURL,
+      priority: selected.get(id) ?? null,
+      dormant: farmer.dormant.get(id) ?? null,
+      kickstart: farmer.kickstarts.get(id) ?? null,
+      campaigns,
+    };
   });
   games.sort((a, b) => (a.priority ?? 1e9) - (b.priority ?? 1e9) || a.name.localeCompare(b.name));
 
@@ -121,6 +144,14 @@ function snapshot() {
       pageHidden: w.pageHidden,
     },
     campaignsRefused: farmer.campaignsRefused,
+    probing: farmer.probing && {
+      gameId: farmer.probing.gameId,
+      gameName: gameName(farmer.probing.gameId),
+      login: farmer.probing.login,
+      displayName: farmer.probing.displayName,
+      startedAt: farmer.probing.startedAt,
+    },
+    webhookConfigured: webhook.configured,
     lastCampaignRefresh: farmer.lastCampaignRefresh,
     lastInventoryRefresh: farmer.lastInventoryRefresh,
     autoClaim: config.autoClaim,
@@ -174,6 +205,15 @@ const actions = {
   },
   signindone() {
     if (!browser.finishSignIn()) throw new Error('No sign-in window is open');
+  },
+  snoozegame(body) {
+    const gameId = String(body.gameId ?? '').trim();
+    if (!gameId) throw new Error('Missing gameId');
+    farmer.snoozeGame(gameId, 3);
+  },
+  async testwebhook() {
+    await webhook.sendTest();
+    log('Sent test notification to Discord.', 'success');
   },
   refresh() {
     farmer.wake({ refresh: true });

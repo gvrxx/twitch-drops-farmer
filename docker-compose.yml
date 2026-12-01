@@ -14,5 +14,8 @@ services:
       VNC_PASSWORD: ${VNC_PASSWORD:?Set VNC_PASSWORD in .env (see .env.example)}
       # Hostnames you'll use to reach the dashboard (IP addresses always work).
       ALLOWED_HOSTS: ${ALLOWED_HOSTS:-tower,tower.local}
+      # Optional Discord webhook URL for kickstart alerts and claimed drops.
+      DISCORD_WEBHOOK_URL: ${DISCORD_WEBHOOK_URL:-}
+      DISCORD_NOTIFY_CLAIMS: ${DISCORD_NOTIFY_CLAIMS:-true}
     volumes:
       - ${DATA_PATH:-/mnt/user/appdata/twitch-drops-farmer}:/data

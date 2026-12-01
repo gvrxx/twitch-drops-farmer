@@ -73,6 +73,9 @@
   .summary { font-size: 13px; }
   .dormant { color: var(--warn); }
   .dormant.unlinked, .unlinked-note { color: var(--bad); }
+  .kickstart { margin-top: 8px; padding: 8px 10px; border-left: 3px solid var(--warn); background: color-mix(in srgb, var(--warn) 10%, transparent); border-radius: 6px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 13px; }
+  .kickstart-text { flex: 1; min-width: 180px; }
+  .kickstart-actions { display: flex; gap: 6px; flex-wrap: wrap; }
   label.toggle { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
   .order-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; font-size: 13px; }
   select { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; }
@@ -104,6 +107,7 @@
     <label class="toggle"><input type="checkbox" id="autoclaim"> Auto-claim</label>
     <a id="view" class="button" target="_blank" rel="noopener" hidden>Browser view</a>
     <button id="signindone" hidden>Done signing in</button>
+    <button id="testwebhook" hidden>Test Discord</button>
     <button id="refresh">Refresh now</button>
     <button id="pause" class="primary">Pause</button>
   </header>
@@ -182,6 +186,7 @@
     const view = $('view');
     view.hidden = !state.browserViewPort;
     $('signindone').hidden = !state.signingIn;
+    $('testwebhook').hidden = !state.webhookConfigured;
     $('version').textContent = state.version ? `v${state.version}` : '';
     if (state.browserViewPort) view.href = `${location.protocol}//${location.hostname}:${state.browserViewPort}/vnc.html?autoconnect=1&resize=scale`;
   }
@@ -266,7 +271,8 @@
         ${g.boxArtURL ? `<img src="${safeUrl(g.boxArtURL)}" alt="">` : '<img alt="">'}
         <div><div class="name">${on ? `${rank + 1}. ` : ''}${esc(g.name)}</div>
           <div class="muted">${g.campaigns.length} active campaign${g.campaigns.length === 1 ? '' : 's'}</div>
-          ${g.dormant ? `<div class="dormant${g.dormant.reason === 'Game account not linked' ? ' unlinked' : ''}">Dormant: ${esc(g.dormant.reason)} · next check ${new Date(g.dormant.nextCheckAt).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</div>` : ''}
+          ${g.kickstart ? `<div class="kickstart"><div class="kickstart-text"><strong>Drops live — kickstart needed:</strong> watch ${esc(g.kickstart.displayName)} for ~1–2 min in your normal browser, then click <strong>Refresh now</strong>.</div><div class="kickstart-actions"><a class="button" href="https://www.twitch.tv/${encodeURIComponent(g.kickstart.streamer)}" target="_blank" rel="noopener">Open ${esc(g.kickstart.displayName)}</a><button type="button" data-act="snooze">Snooze 3 days</button></div></div>` : ''}
+          ${g.dormant && !g.kickstart ? `<div class="dormant${g.dormant.reason === 'Game account not linked' ? ' unlinked' : ''}">Dormant: ${esc(g.dormant.reason)} · next check ${new Date(g.dormant.nextCheckAt).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</div>` : ''}
           ${on && g.campaigns.some((c) => c.drops.length) ? foldButton(g.id, g.campaigns.reduce((n, c) => n + c.drops.length, 0)) : ''}</div>
         <div class="order">${on ? `<button data-act="up" ${idx === 0 ? 'disabled' : ''} aria-label="Higher priority">↑</button><button data-act="down" ${idx === sel.length - 1 ? 'disabled' : ''} aria-label="Lower priority">↓</button>` : ''}</div>
         ${on && g.campaigns.length ? `<div class="campaigns">${collapsed.has(g.id) ? dropSummary(g.campaigns) : g.campaigns.map(campaignBlock).join('')}</div>` : ''}
@@ -350,6 +356,7 @@
     if (act === 'collapse') return toggleCollapsed(e.target.dataset.key);
     const id = e.target.closest('.game')?.dataset.id;
     if (!act || !id) return;
+    if (act === 'snooze') return post('snoozegame', { gameId: id });
     let sel = selectedGames();
     const i = sel.findIndex((g) => g.id === id);
     if (act === 'toggle') {
@@ -449,6 +456,17 @@
   });
   $('refresh').onclick = () => post('refresh');
   $('signindone').onclick = () => post('signindone');
+  $('testwebhook').onclick = async () => {
+    const btn = $('testwebhook');
+    btn.disabled = true;
+    btn.textContent = 'Sending…';
+    try {
+      const res = await post('testwebhook');
+      if (res.ok) btn.textContent = 'Sent!';
+    } finally {
+      setTimeout(() => { btn.textContent = 'Test Discord'; btn.disabled = false; }, 2000);
+    }
+  };
   $('pause').onclick = () => post(state?.paused ? 'resume' : 'pause');
   $('autoclaim').onchange = (e) => post('autoclaim', { enabled: e.target.checked });
 

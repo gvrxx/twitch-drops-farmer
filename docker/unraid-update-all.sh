@@ -19,6 +19,7 @@ apps() {
     --restart unless-stopped --init --shm-size=1g \
     -p 8411:8411 -p 6080:6080 \
     -e TZ='Europe/London' -e VNC_PASSWORD='change-me' -e ALLOWED_HOSTS='tower,tower.local' \
+    -e DISCORD_WEBHOOK_URL='' \
     -v /mnt/user/appdata/twitch-drops-farmer:/data \
     -l net.unraid.docker.icon="http://$SERVER_IP:8411/icon.png"
 
