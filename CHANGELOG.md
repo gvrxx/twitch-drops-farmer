@@ -2,6 +2,14 @@
 
 Each version is published on the [Releases page](https://github.com/gvrxx/twitch-drops-farmer/releases), with a Docker image tagged the same. The version the app is running shows next to its name on the dashboard.
 
+## 1.1.0 (2026-12-01)
+
+Smart kickstart detection and Discord webhook notifications while Twitch blocks `/drops/campaigns`.
+
+- **Live Drops detection & 10-minute auto-try probe:** When Twitch refuses the full campaign list, the app checks Twitch's `?filter=drops` category directory for selected games not yet in your inventory. When idle, it watches the top live Drops stream for up to 10 minutes (with stream failover if a channel raids or goes offline) to see if drops start automatically; if busy farming another game, it never interrupts the active stream.
+- **Discord webhook alerts (`DISCORD_WEBHOOK_URL`):** Sends deduplicated Discord embeds (72-hour cooldown per game) with a direct stream link when a manual kickstart is needed, green embeds when a probe auto-starts farming, and optional claimed-drop notifications (`DISCORD_NOTIFY_CLAIMS=true` by default). Includes a **Test Discord** button on the dashboard header.
+- **Dashboard kickstart controls & atomic persistence:** Games needing a kickstart show an amber callout with **Open streamer** and **Snooze 3 days** buttons. Probe, alert, snooze, and completed-campaign timestamps are saved atomically in `history.json` across restarts.
+
 ## 1.0.5 (2026-11-21)
 
 The first public release.
