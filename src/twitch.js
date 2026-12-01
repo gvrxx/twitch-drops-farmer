@@ -186,17 +186,21 @@ export class TwitchBrowser extends EventEmitter {
   // Live, drops-enabled streams for a game, most viewers first.
   async findStreams(gameId) {
     const game = this.store.games.get(gameId);
-    const since = Date.now();
+    let since = Date.now();
     const path = game?.slug
       ? `/directory/category/${encodeURIComponent(game.slug)}`
       : `/directory/game/${encodeURIComponent(game?.name ?? gameId)}`;
     const query = '?filter=drops&sort=VIEWER_COUNT';
     await this.#visit(path + query, 4000);
     // /directory/game/<name> redirects to the category page and loses the query.
-    const landed = new URL(this.helper.url());
+    // Reset `since` so unfiltered streams ingested during the redirect are discarded.
+    let landed = new URL(this.helper.url());
     if (!landed.search.includes('filter=drops') && landed.pathname.startsWith('/directory/category/')) {
+      since = Date.now();
       await this.#visit(landed.pathname + query, 4000);
+      landed = new URL(this.helper.url());
     }
+    if (!landed.search.includes('filter=drops')) return [];
     return [...this.store.streams.values()]
       .filter((s) => s.seenAt >= since && s.gameId === gameId)
       .sort((a, b) => b.viewers - a.viewers);

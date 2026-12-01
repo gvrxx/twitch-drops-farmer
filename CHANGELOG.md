@@ -2,6 +2,13 @@
 
 Each version is published on the [Releases page](https://github.com/gvrxx/twitch-drops-farmer/releases), with a Docker image tagged the same. The version the app is running shows next to its name on the dashboard.
 
+## 1.1.1 (2026-12-01)
+
+Fixes false-positive "Drops live" alerts on games without active campaigns.
+
+- **Fixed unfiltered redirect leak in `findStreams()`:** Resets the stream timestamp cutoff after Twitch redirects `/directory/game/<name>` to `/directory/category/<slug>` (which strips `?filter=drops`), requires `filter=drops` on the final URL, and ignores sidebar followed/recommended streams outside `Game.streams`.
+- **Tamed fake `DropsEnabled` freeform tags:** Because Twitch's `?filter=drops` matches streamers who manually leave the `DropsEnabled` tag on permanently, Discord kickstart pings are now opt-in (`DISCORD_NOTIFY_KICKSTART=true`, default `false` — auto-start and claimed-drop pings stay on by default). Dashboard hints now say **Possible Drops — verify on Twitch** with a **Check Campaigns** button and **Snooze 7 days**.
+
 ## 1.1.0 (2026-12-01)
 
 Smart kickstart detection and Discord webhook notifications while Twitch blocks `/drops/campaigns`.

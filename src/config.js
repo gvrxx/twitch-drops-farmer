@@ -53,7 +53,8 @@ export function loadRuntime(config) {
     browserChannel: process.env.BROWSER_CHANNEL || defaultBrowserChannel(),
     browserViewPort: Number(process.env.BROWSER_VIEW_PORT) || null,
     discordWebhookUrl: (process.env.DISCORD_WEBHOOK_URL ?? '').trim(),
-    discordNotifyClaims: process.env.DISCORD_NOTIFY_CLAIMS !== 'false',
+    discordNotifyClaims: (process.env.DISCORD_NOTIFY_CLAIMS ?? 'true').trim().toLowerCase() !== 'false',
+    discordNotifyKickstart: (process.env.DISCORD_NOTIFY_KICKSTART ?? 'false').trim().toLowerCase() === 'true',
   };
 }
 

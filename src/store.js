@@ -58,9 +58,9 @@ export class Store {
     return true;
   }
 
-  #walk(node, campaignId) {
+  #walk(node, campaignId, inDirectoryStreams = false) {
     if (Array.isArray(node)) {
-      for (const item of node) this.#walk(item, campaignId);
+      for (const item of node) this.#walk(item, campaignId, inDirectoryStreams);
       return;
     }
     if (!node || typeof node !== 'object') return;
@@ -98,7 +98,7 @@ export class Store {
       if (node.dropID) this.applyProgress(node.dropID, node.currentMinutesWatched, node.requiredMinutesWatched);
     } else if (type === 'Game' && node.id) {
       this.#mergeGame(node);
-    } else if (type === 'Stream' && node.broadcaster?.login && node.type === 'live') {
+    } else if (inDirectoryStreams && type === 'Stream' && node.broadcaster?.login && node.type === 'live') {
       this.streams.set(node.broadcaster.login.toLowerCase(), {
         login: node.broadcaster.login.toLowerCase(),
         displayName: node.broadcaster.displayName ?? node.broadcaster.login,
@@ -118,7 +118,8 @@ export class Store {
 
     for (const [key, value] of Object.entries(node)) {
       if (key === 'timeBasedDrops') continue;
-      if (value && typeof value === 'object') this.#walk(value, campaignId);
+      const dirStreams = inDirectoryStreams || (type === 'Game' && key === 'streams');
+      if (value && typeof value === 'object') this.#walk(value, campaignId, dirStreams);
     }
   }
 

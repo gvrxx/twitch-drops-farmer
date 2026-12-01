@@ -9,7 +9,7 @@ export function isValidDiscordWebhookUrl(url) {
   return typeof url === 'string' && DISCORD_WEBHOOK_RE.test(url.trim());
 }
 
-export function createWebhook({ url = '', notifyClaims = true, log = () => {}, fetchImpl = fetch } = {}) {
+export function createWebhook({ url = '', notifyClaims = true, notifyKickstart = false, log = () => {}, fetchImpl = fetch } = {}) {
   const trimmed = typeof url === 'string' ? url.trim() : '';
   const configured = isValidDiscordWebhookUrl(trimmed);
   if (trimmed && !configured) {
@@ -52,22 +52,25 @@ export function createWebhook({ url = '', notifyClaims = true, log = () => {}, f
     },
 
     async sendKickstart({ gameName, boxArtURL, streamer, displayName, viewers } = {}) {
+      if (!notifyKickstart) return false;
       const channelName = displayName || streamer;
       const streamUrl = `https://www.twitch.tv/${encodeURIComponent(streamer)}`;
       const viewerNote = viewers ? ` (${viewers.toLocaleString()} viewers)` : '';
       const embed = {
-        title: `Drops live for ${gameName} — kickstart needed`,
+        title: `Possible Drops for ${gameName} — verify on Twitch`,
         color: 0xe3a84a,
         description: [
-          `Drops-enabled streams are live for **${gameName}**, but Twitch is blocking the automated campaign list.`,
+          `Streams tagged \`DropsEnabled\` are live for **${gameName}** (note: some streamers leave this tag on even without an active event).`,
           '',
-          `1. Open **[${channelName}](${streamUrl})**${viewerNote} in your normal browser or Twitch app for ~1–2 minutes until progress appears in Inventory.`,
-          `2. Make sure your game account is linked on [Twitch Drops Campaigns](https://www.twitch.tv/drops/campaigns).`,
+          `1. Check [Twitch Drops Campaigns](https://www.twitch.tv/drops/campaigns) to verify there is an active campaign for **${gameName}** and your account is linked.`,
+          `2. If active, open **[${channelName}](${streamUrl})**${viewerNote} in your normal browser or Twitch app for ~1–2 minutes until progress appears in Inventory.`,
           `3. Close the stream and click **Refresh now** on the Drops Farmer dashboard — it will take over 24/7.`,
         ].join('\n'),
         timestamp: new Date().toISOString(),
       };
-      if (boxArtURL) embed.thumbnail = { url: boxArtURL };
+      if (typeof boxArtURL === 'string' && /^https:\/\//.test(boxArtURL) && !boxArtURL.includes('{width}')) {
+        embed.thumbnail = { url: boxArtURL };
+      }
       return post({ embeds: [embed] });
     },
 

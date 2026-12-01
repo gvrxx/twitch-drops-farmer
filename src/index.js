@@ -47,6 +47,7 @@ const gameName = (id) => store.games.get(id)?.name ?? config.games.find((g) => g
 const webhook = createWebhook({
   url: runtime.discordWebhookUrl,
   notifyClaims: runtime.discordNotifyClaims,
+  notifyKickstart: runtime.discordNotifyKickstart,
   log,
 });
 const farmer = new Farmer({
@@ -212,7 +213,7 @@ const actions = {
   snoozegame(body) {
     const gameId = String(body.gameId ?? '').trim();
     if (!gameId) throw new Error('Missing gameId');
-    farmer.snoozeGame(gameId, 3);
+    farmer.snoozeGame(gameId, 7);
   },
   async testwebhook() {
     await webhook.sendTest();

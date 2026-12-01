@@ -32,14 +32,20 @@ test('invalid webhook URL leaves webhook unconfigured and logs warning without f
   assert.equal(called, 0);
 });
 
-test('sendKickstart posts an amber embed with Twitch stream and campaigns links', async () => {
+test('sendKickstart posts an amber embed when notifyKickstart is enabled and no-ops by default', async () => {
   const requests = [];
+  const fetchImpl = async (url, init) => {
+    requests.push({ url, body: JSON.parse(init.body) });
+    return new Response('', { status: 204 });
+  };
+  const quiet = createWebhook({ url: 'https://discord.com/api/webhooks/123/abc', fetchImpl });
+  await quiet.sendKickstart({ gameName: 'Rust', streamer: 'shroud', viewers: 5000 });
+  assert.equal(requests.length, 0);
+
   const webhook = createWebhook({
     url: 'https://discord.com/api/webhooks/123/abc',
-    fetchImpl: async (url, init) => {
-      requests.push({ url, body: JSON.parse(init.body) });
-      return new Response('', { status: 204 });
-    },
+    notifyKickstart: true,
+    fetchImpl,
   });
   assert.equal(webhook.configured, true);
   await webhook.sendKickstart({
@@ -94,6 +100,7 @@ test('retries once on HTTP 429 and swallows background errors while sendTest thr
   let attempts = 0;
   const retryWebhook = createWebhook({
     url: 'https://discord.com/api/webhooks/123/abc',
+    notifyKickstart: true,
     fetchImpl: async () => {
       attempts++;
       if (attempts === 1) {
@@ -108,6 +115,7 @@ test('retries once on HTTP 429 and swallows background errors while sendTest thr
   const logs = [];
   const failingWebhook = createWebhook({
     url: 'https://discord.com/api/webhooks/123/abc',
+    notifyKickstart: true,
     log: (m, level) => logs.push({ m, level }),
     fetchImpl: async () => new Response('boom', { status: 500 }),
   });

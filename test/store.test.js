@@ -195,3 +195,19 @@ test('seedGames populates store.games from config without overwriting richer ent
   assert.equal(store.games.get('999').name, 'Elden Ring');
   assert.equal(store.games.get('999').boxArtURL, 'https://static-cdn.jtvnw.net/999.jpg');
 });
+
+test('sidebar followed streams outside Game.streams do not pollute directory streams', () => {
+  const store = new Store();
+  store.ingest({
+    data: {
+      currentUser: {
+        followedLiveUsers: {
+          edges: [
+            { node: { stream: { id: 'side1', type: 'live', viewersCount: 999, broadcaster: { login: 'SidebarFriend', displayName: 'SidebarFriend' }, game: { id: '263490' }, __typename: 'Stream' } } },
+          ],
+        },
+      },
+    },
+  });
+  assert.equal(store.streams.size, 0);
+});

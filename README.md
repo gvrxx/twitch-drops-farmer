@@ -254,8 +254,9 @@ docker build -t twitch-drops-farmer /mnt/user/appdata/twitch-drops-farmer-src
 | `ALLOWED_HOSTS` | none with `docker run`, `tower,tower.local` with Compose | Hostnames you use to reach the dashboard. IP addresses always work. |
 | `ENABLE_BROWSER_VIEW` | `true` | Set to `false` to switch off port 6080. |
 | `TZ` | `Etc/UTC` in Compose | Timezone for log timestamps. |
-| `DISCORD_WEBHOOK_URL` | none | Optional Discord channel webhook URL (`https://discord.com/api/webhooks/...`). Sends alerts when a selected game has live Drops streams needing a manual kickstart (after a 10-minute auto-try when idle), when a probe auto-starts a campaign, and when drops are claimed. |
-| `DISCORD_NOTIFY_CLAIMS` | `true` | Set to `false` to send Discord notifications only for kickstart/auto-start events and skip claimed-drop pings. |
+| `DISCORD_WEBHOOK_URL` | none | Optional Discord channel webhook URL (`https://discord.com/api/webhooks/...`). Sends notifications when a probe auto-starts a campaign and when drops are claimed. |
+| `DISCORD_NOTIFY_CLAIMS` | `true` | Set to `false` to skip claimed-drop Discord pings. |
+| `DISCORD_NOTIFY_KICKSTART` | `false` | Set to `true` to also send Discord pings for unverified `?filter=drops` kickstart hints (off by default because some streamers leave the `DropsEnabled` tag on without an active campaign). |
 | `DATA_PATH` | `/mnt/user/appdata/twitch-drops-farmer` | Compose only. Where settings and the browser profile are kept. |
 
 ## First-time setup
