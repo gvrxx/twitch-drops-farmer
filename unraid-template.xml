@@ -1,0 +1,72 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>twitch-drops-farmer</Name>
+  <Repository>ghcr.io/gvrxx/twitch-drops-farmer:latest</Repository>
+  <Registry>https://github.com/gvrxx/twitch-drops-farmer/pkgs/container/twitch-drops-farmer</Registry>
+  <Network>bridge</Network>
+  <MyIP/>
+  <Shell>bash</Shell>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/gvrxx/twitch-drops-farmer/issues</Support>
+  <Project>https://github.com/gvrxx/twitch-drops-farmer</Project>
+  <Overview>
+    Earns Twitch Drops for your selected games by watching one eligible stream
+    at a time in a real Chrome browser (muted, 160p) on a virtual display, with
+    a local web dashboard and optional Discord webhook notifications.
+
+    Port 8411 opens the dashboard; port 6080 opens the browser view (noVNC) used
+    to sign in to Twitch once. Your login, settings and history are stored in
+    /mnt/user/appdata/twitch-drops-farmer.
+
+    IMPORTANT: always set VNC_PASSWORD (the browser view has access to your
+    Twitch session), and do not expose ports 8411 or 6080 to the internet.
+  </Overview>
+  <Category>Tools: Utilities:</Category>
+  <WebUI>http://[IP]:[PORT:8411]/</WebUI>
+  <TemplateURL>https://raw.githubusercontent.com/gvrxx/twitch-drops-farmer/main/unraid-template.xml</TemplateURL>
+  <Icon>https://raw.githubusercontent.com/gvrxx/twitch-drops-farmer/main/public/icon.png</Icon>
+  <DonateText/>
+  <DonateLink/>
+  <Requires/>
+  <ExtraParams>--init --shm-size=1g</ExtraParams>
+
+  <Config Name="Dashboard Port" Target="8411" Default="8411" Mode="tcp"
+          Description="Web dashboard port."
+          Type="Port" Display="always" Required="true" Mask="false">8411</Config>
+
+  <Config Name="Browser View Port (noVNC)" Target="6080" Default="6080" Mode="tcp"
+          Description="Virtual screen in your browser, used to sign in to Twitch and peek at the stream."
+          Type="Port" Display="always" Required="false" Mask="false">6080</Config>
+
+  <Config Name="Data" Target="/data" Default="/mnt/user/appdata/twitch-drops-farmer"
+          Mode="rw" Description="Stores your Twitch login (browser-profile), config.json, history.json and activity.log."
+          Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/twitch-drops-farmer</Config>
+
+  <Config Name="Browser View Password" Target="VNC_PASSWORD" Default=""
+          Mode="" Description="Password for port 6080 (noVNC). Only the first 8 characters count. Always set a password."
+          Type="Variable" Display="always" Required="true" Mask="true"/>
+
+  <Config Name="Allowed Hosts" Target="ALLOWED_HOSTS" Default="tower,tower.local"
+          Mode="" Description="Comma-separated hostnames you use to reach the dashboard (IP addresses always work)."
+          Type="Variable" Display="always" Required="false" Mask="false">tower,tower.local</Config>
+
+  <Config Name="Timezone" Target="TZ" Default="Europe/London"
+          Mode="" Description="Timezone for log timestamps (e.g. Europe/Bucharest)."
+          Type="Variable" Display="always" Required="false" Mask="false">Europe/London</Config>
+
+  <Config Name="Discord Webhook URL" Target="DISCORD_WEBHOOK_URL" Default=""
+          Mode="" Description="Optional Discord webhook URL (https://discord.com/api/webhooks/...) for auto-start and claimed-drop notifications."
+          Type="Variable" Display="always" Required="false" Mask="true"/>
+
+  <Config Name="Discord Claim Notifications" Target="DISCORD_NOTIFY_CLAIMS" Default="true"
+          Mode="" Description="Set to false to skip Discord notifications when drops are claimed."
+          Type="Variable" Display="advanced" Required="false" Mask="false">true</Config>
+
+  <Config Name="Discord Kickstart Hints" Target="DISCORD_NOTIFY_KICKSTART" Default="false"
+          Mode="" Description="Set to true to also send Discord pings for unverified DropsEnabled-tag hints (can false-positive when streamers leave the tag on)."
+          Type="Variable" Display="advanced" Required="false" Mask="false">false</Config>
+
+  <Config Name="Enable Browser View" Target="ENABLE_BROWSER_VIEW" Default="true"
+          Mode="" Description="Set to false to disable port 6080 (noVNC) once you are signed in."
+          Type="Variable" Display="advanced" Required="false" Mask="false">true</Config>
+</Container>
