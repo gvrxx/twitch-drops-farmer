@@ -52,6 +52,8 @@ export function loadRuntime(config) {
     headless: process.env.HEADLESS ? process.env.HEADLESS === 'true' : config.headless,
     browserChannel: process.env.BROWSER_CHANNEL || defaultBrowserChannel(),
     browserViewPort: Number(process.env.BROWSER_VIEW_PORT) || null,
+    discordWebhookUrl: (process.env.DISCORD_WEBHOOK_URL ?? '').trim(),
+    discordNotifyClaims: process.env.DISCORD_NOTIFY_CLAIMS !== 'false',
   };
 }
 
