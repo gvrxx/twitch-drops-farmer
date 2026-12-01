@@ -12,6 +12,7 @@ import { createWebhook } from './webhook.js';
 const config = loadConfig();
 const runtime = loadRuntime(config);
 const store = new Store();
+store.seedGames(config.games);
 const history = new History(path.join(DATA_DIR, 'history.json'));
 // Also written to activity.log, so you can see what happened while you were away or after a restart.
 const activity = new ActivityLog(path.join(DATA_DIR, 'activity.log'));
@@ -82,6 +83,7 @@ function boxArt(url) {
 function addGameToConfig(game) {
   if (config.games.some((g) => g.id === game.id)) return log(`${game.name} is already selected.`);
   config.games.push(game);
+  store.seedGames([game]);
   saveConfig(config);
   log(`Added ${game.name}.`);
 }
@@ -137,7 +139,7 @@ function snapshot() {
       login: w.login,
       displayName: w.displayName,
       gameId: w.gameId,
-      gameName: store.games.get(w.gameId)?.name,
+      gameName: gameName(w.gameId),
       campaignIds: w.campaignIds,
       since: w.since,
       videoOk: w.videoOk ?? true,
@@ -171,6 +173,7 @@ const actions = {
     config.games = body.games
       .filter((g) => g && typeof g.id === 'string')
       .map((g) => ({ id: g.id, name: String(g.name ?? store.games.get(g.id)?.name ?? g.id), boxArtURL: boxArt(g.boxArtURL) }));
+    store.seedGames(config.games);
     saveConfig(config);
     log(config.games.length ? `Farming order: ${config.games.map((g) => g.name).join(' → ')}` : 'No games selected.');
     farmer.wake({ refresh: true });

@@ -73,6 +73,7 @@ export class Farmer {
 
   setPaused(paused) {
     this.paused = paused;
+    if (paused) this.probing = null;
     this.log(paused ? 'Paused.' : 'Resumed.');
     this.wake();
   }
@@ -88,6 +89,7 @@ export class Farmer {
         if (offline) this.log("Couldn't reach Twitch (computer asleep or connection down). Retrying in 30 seconds.", 'warn');
         else this.log(`Error: ${err.message}`, 'error');
         this.watching = null;
+        this.probing = null;
         await this.#sleep(30_000);
       }
     }
@@ -210,6 +212,7 @@ export class Farmer {
 
   async #waitForLogin() {
     this.watching = null;
+    this.probing = null;
     this.#setPhase('login', this.loginHint);
     if (this.browser.signsInItself) {
       this.log('Not logged in. Opening a sign-in window in the browser view.');
@@ -299,15 +302,25 @@ export class Farmer {
       }
     }
 
-    // Clear kickstart state for any game that now has a farmable campaign in Inventory.
-    for (const g of this.config.games) {
-      if (this.store.farmableCampaigns(g.id, now).length === 0) continue;
-      this.kickstarts.delete(g.id);
-      const ks = this.kickstartState?.getKickstartState(g.id);
-      if (ks && (ks.alertedAt || ks.probedAt || ks.snoozedUntil)) this.kickstartState.clearKickstartState(g.id);
+    // If Twitch stopped refusing the campaigns list, clear any stale kickstart alerts or probes.
+    if (!this.campaignsRefused) {
+      this.kickstarts.clear();
+      this.probing = null;
+      return;
     }
 
-    if (!this.campaignsRefused || !campaignsChecked || this.config.games.length === 0) return;
+    // Clear kickstart state for any game that now has an active campaign in Inventory.
+    for (const g of this.config.games) {
+      const hasAnyActive = [...this.store.campaigns.values()].some((c) => c.gameId === g.id && this.store.isActive(c, now));
+      if (!hasAnyActive) continue;
+      this.kickstarts.delete(g.id);
+      if (this.store.farmableCampaigns(g.id, now).length > 0) {
+        const ks = this.kickstartState?.getKickstartState(g.id);
+        if (ks && (ks.alertedAt || ks.probedAt || ks.snoozedUntil)) this.kickstartState.clearKickstartState(g.id);
+      }
+    }
+
+    if (!campaignsChecked || this.config.games.length === 0) return;
 
     const hasFarmable = this.config.games.some((g) => this.store.farmableCampaigns(g.id, now).length > 0);
     for (const g of this.config.games) {
@@ -327,10 +340,13 @@ export class Farmer {
       }
       const top = streams[0];
       const recentlyProbed = ks.probedAt && now - ks.probedAt < PROBE_COOLDOWN_MS;
-      if (!hasFarmable && !this.probing && !recentlyProbed) {
-        this.probing = { gameId: g.id, login: top.login, displayName: top.displayName ?? top.login, viewers: top.viewers ?? 0, startedAt: now };
-        this.kickstarts.delete(g.id);
-        this.log(`Drops streams are live for ${this.#gameName(g.id)}; watching ${this.probing.displayName} for 10 min to see if drops start automatically.`);
+      if (!hasFarmable && !recentlyProbed) {
+        // Probe one unstarted game at a time; defer others until this probe finishes.
+        if (!this.probing) {
+          this.probing = { gameId: g.id, login: top.login, displayName: top.displayName ?? top.login, viewers: top.viewers ?? 0, startedAt: now };
+          this.kickstarts.delete(g.id);
+          this.log(`Drops streams are live for ${this.#gameName(g.id)}; watching ${this.probing.displayName} for 10 min to see if drops start automatically.`);
+        }
       } else {
         this.#flagKickstart(g.id, top, now);
       }
@@ -363,7 +379,7 @@ export class Farmer {
 
   async #runProbe() {
     const p = this.probing;
-    if (this.watching?.login !== p.login) {
+    if (this.watching?.login !== p.login || this.watching?.gameId !== p.gameId) {
       await this.browser.watch(p.login);
       this.watching = {
         login: p.login,
@@ -382,6 +398,17 @@ export class Farmer {
     }
     this.#setPhase('watching', `Testing ${p.displayName} for 10 min to see if ${this.#gameName(p.gameId)} drops start…`);
     await this.#watchUntilNextRefresh();
+    // If the probed stream raided, switched games, or went offline, fail over instead of re-watching it.
+    if (this.probing && (!this.watching || this.#isBad(p.login))) {
+      if (!this.#isBad(p.login)) this.#markBad(p.login, 15, `${p.displayName} stopped streaming ${this.#gameName(p.gameId)}`);
+      const next = (await this.browser.findStreams(p.gameId)).filter((s) => !this.#isBad(s.login))[0];
+      if (next) {
+        this.probing = { ...p, login: next.login, displayName: next.displayName ?? next.login, viewers: next.viewers ?? 0 };
+        this.log(`Switching probe for ${this.#gameName(p.gameId)} to ${this.probing.displayName}.`);
+      } else {
+        this.probing = null;
+      }
+    }
   }
 
   // Logs only when the refusal starts or stops, not on every retry.
@@ -549,8 +576,9 @@ export class Farmer {
     }
 
     const game = this.store.games.get(w.gameId);
+    const expectedName = game?.name ?? this.config.games.find((g) => g.id === w.gameId)?.name;
     const slugMatches = game?.slug && health.gameHref?.endsWith(`/${game.slug}`);
-    const nameMatches = game?.name && health.gameText?.toLowerCase() === game.name.toLowerCase();
+    const nameMatches = expectedName && health.gameText?.toLowerCase() === expectedName.toLowerCase();
     if (health.gameHref && !slugMatches && !nameMatches) {
       this.#markBad(w.login, 15, `${w.displayName} switched to ${health.gameText}`);
       return false;

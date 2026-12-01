@@ -179,8 +179,8 @@
   function renderStatus() {
     const s = $('status');
     const labels = { starting: 'Starting', login: 'Login needed', refreshing: 'Refreshing', searching: 'Searching', watching: 'Farming', idle: 'Idle', dormant: 'Dormant', blocked: 'Blocked by Twitch', paused: 'Paused' };
-    s.className = 'pill' + (state.phase === 'watching' ? ' ok' : state.phase === 'blocked' ? ' bad' : ['login', 'idle', 'dormant', 'paused'].includes(state.phase) ? ' warn' : '');
-    s.lastElementChild.textContent = labels[state.phase] ?? state.phase;
+    s.className = 'pill' + (state.phase === 'watching' ? (state.probing ? ' warn' : ' ok') : state.phase === 'blocked' ? ' bad' : ['login', 'idle', 'dormant', 'paused'].includes(state.phase) ? ' warn' : '');
+    s.lastElementChild.textContent = state.probing && state.phase === 'watching' ? 'Probing' : (labels[state.phase] ?? state.phase);
     $('pause').textContent = state.paused ? 'Resume' : 'Pause';
     $('autoclaim').checked = state.autoClaim;
     const view = $('view');
@@ -217,8 +217,11 @@
     const refused = !state.campaignsRefused ? '' : known
       ? '<div class="alert note">Twitch refused the full campaign list at the last check ("failed integrity check"). The app farms the campaigns your inventory shows as started, but it can\'t find new ones. See Troubleshooting in the README.</div>'
       : '<div class="alert">Twitch refused to send your drop campaigns at the last check ("failed integrity check"). It is blocking this automated browser from the campaign list, so there\'s nothing to farm. See Troubleshooting in the README.</div>';
+    const probingNote = state.probing
+      ? `<div class="alert note">Testing <strong>${esc(state.probing.displayName)}</strong> for <strong>${esc(state.probing.gameName)}</strong> (up to 10 min) to see if drops start automatically…</div>`
+      : '';
     // The blocked status message repeats the alert, so show just the alert then.
-    const msg = refused + (state.message && !(refused && state.phase === 'blocked') ? `<div class="muted">${esc(state.message)}</div>` : '');
+    const msg = refused + probingNote + (state.message && !(refused && state.phase === 'blocked') && !state.probing ? `<div class="muted">${esc(state.message)}</div>` : '');
     if (!w) {
       $('now').innerHTML = `<div class="now-head"><strong>Not watching anything</strong></div>${msg}
         <div class="muted">Campaigns checked ${ago(state.lastCampaignRefresh)} · inventory checked ${ago(state.lastInventoryRefresh)}${state.user ? ` · logged in as ${esc(state.user.displayName ?? state.user.login)}` : ''}</div>`;

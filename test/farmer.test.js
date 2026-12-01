@@ -403,3 +403,99 @@ test('snoozeGame and completedUntil suppress kickstart alerts, and inventory rec
   assert.equal(ks.getKickstartState('g1').snoozedUntil, undefined);
   await stop();
 });
+
+test('probing fails over to next stream if probed channel raids or switches game instead of looping', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
+  const watched = [];
+  let healthCalls = 0;
+  const { farmer, stop } = setup({
+    listing: [],
+    streams: [
+      { login: 'raider', displayName: 'Raider', viewers: 500 },
+      { login: 'backup', displayName: 'Backup', viewers: 100 },
+    ],
+    refuse: true,
+    kickstartState: memKickstartState(),
+    prepare(browser) {
+      browser.watch = async (login) => { watched.push(login); };
+      browser.playerHealth = async () => {
+        healthCalls++;
+        if (healthCalls === 1) return { login: 'someoneelse', videoTime: 30, gameHref: null };
+        return { login: 'backup', videoTime: healthCalls * 30, gameHref: null };
+      };
+    },
+  });
+  for (let i = 0; i < 30 && !farmer.probing; i++) await new Promise((r) => setImmediate(r));
+  assert.equal(farmer.probing?.login, 'raider');
+  await advance(t, 1);
+  assert.equal(farmer.probing?.login, 'backup');
+  assert.deepEqual(watched, ['raider', 'backup']);
+  await stop();
+});
+
+test('when idle with 2 unstarted games, queues second game instead of immediately alerting Discord', async () => {
+  const alerts = [];
+  const { farmer, stop } = setup({
+    listing: [],
+    games: [{ id: 'A', name: 'Game A' }, { id: 'B', name: 'Game B' }],
+    streams: (id) => [{ login: `${id.toLowerCase()}-streamer`, displayName: `${id} Streamer`, viewers: 100 }],
+    refuse: true,
+    kickstartState: memKickstartState(),
+    onKickstartNeeded: (info) => alerts.push(info),
+  });
+  await until(() => farmer.probing?.gameId === 'A');
+  assert.equal(alerts.length, 0);
+  assert.equal(farmer.kickstarts.has('B'), false);
+  await stop();
+});
+
+test('stale kickstart clears when unlinked active campaign appears or refusal lifts', async () => {
+  const ks = memKickstartState();
+  ks.markProbed('g1');
+  const { farmer, browser, stop } = setup({
+    listing: [],
+    streams: [stream],
+    refuse: true,
+    kickstartState: ks,
+  });
+  await until(() => farmer.kickstarts.has('g1'));
+
+  // User kickstarts g1, but game account is not linked.
+  const unlinked = { ...event, self: { isAccountConnected: false } };
+  browser.inventory = { data: { currentUser: { inventory: { dropCampaignsInProgress: [unlinked] } } } };
+  farmer.wake({ refresh: true });
+  await until(() => !farmer.kickstarts.has('g1'));
+  assert.equal(farmer.kickstarts.has('g1'), false);
+
+  // Refusal lifts completely: any remaining kickstart state clears.
+  browser.inventory = null;
+  browser.refuse = false;
+  farmer.kickstarts.set('g1', { streamer: 'streamer', displayName: 'Streamer', viewers: 5, detectedAt: Date.now() });
+  farmer.wake({ refresh: true });
+  await until(() => !farmer.campaignsRefused);
+  assert.equal(farmer.kickstarts.size, 0);
+  await stop();
+});
+
+test('pausing during a 10-minute probe aborts the probe without firing a false kickstart alert', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
+  const alerts = [];
+  const ks = memKickstartState();
+  const { farmer, stop } = setup({
+    listing: [],
+    streams: [stream],
+    refuse: true,
+    kickstartState: ks,
+    onKickstartNeeded: (info) => alerts.push(info),
+  });
+  for (let i = 0; i < 30 && !farmer.probing; i++) await new Promise((r) => setImmediate(r));
+  assert.equal(farmer.probing?.gameId, 'g1');
+
+  farmer.setPaused(true);
+  t.mock.timers.tick(15 * 60_000);
+  for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
+  assert.equal(farmer.probing, null);
+  assert.equal(alerts.length, 0);
+  assert.equal(ks.getKickstartState('g1').probedAt, undefined);
+  await stop();
+});

@@ -21,6 +21,19 @@ export class Store {
     this.onChange();
   }
 
+  // Ensures configured games are known by name after a restart even when Twitch refuses /drops/campaigns.
+  seedGames(games = []) {
+    for (const g of games) {
+      if (!g?.id) continue;
+      const prev = this.games.get(g.id) ?? { id: g.id };
+      this.games.set(g.id, {
+        ...prev,
+        name: prev.name ?? g.name,
+        boxArtURL: prev.boxArtURL ?? g.boxArtURL,
+      });
+    }
+  }
+
   // Once every drop in a campaign is claimed, Twitch drops the campaign from the
   // inventory's in-progress list, so a fresh start can't see those drops were
   // claimed. Their rewards still show in the claimed list: a drop counts as

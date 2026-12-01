@@ -183,3 +183,15 @@ test('an integrity refusal of something else does not count', () => {
   store.ingest({ errors: [{ path: ['progress'], extensions: { code: 'IntegrityCheckFailed' } }] });
   assert.equal(store.campaignsRefusedSince(0), false);
 });
+
+test('seedGames populates store.games from config without overwriting richer entries', () => {
+  const store = new Store();
+  store.ingest({ data: { game: { ...RUST, slug: 'rust' } } });
+  store.seedGames([
+    { id: '263490', name: 'Rust' },
+    { id: '999', name: 'Elden Ring', boxArtURL: 'https://static-cdn.jtvnw.net/999.jpg' },
+  ]);
+  assert.equal(store.games.get('263490').slug, 'rust');
+  assert.equal(store.games.get('999').name, 'Elden Ring');
+  assert.equal(store.games.get('999').boxArtURL, 'https://static-cdn.jtvnw.net/999.jpg');
+});
