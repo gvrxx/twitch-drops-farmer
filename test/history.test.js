@@ -25,3 +25,28 @@ test('an unreadable history file starts fresh', () => {
   assert.deepEqual(snap.claims, []);
   assert.deepEqual(snap.watch, []);
 });
+
+test('kickstart probe, alert, snooze, and completed timestamps persist across restarts', () => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'drops-history-')), 'history.json');
+  const now = 1_700_000_000_000;
+  const first = new History(file);
+  first.markProbed('g1', now);
+  first.markAlerted('g1', now + 1000);
+  first.snoozeGame('g2', 3, now);
+  // 30-day endAt should be capped to 14 days from now.
+  first.markCompleted('g3', now + 30 * 86_400_000, now);
+
+  const reloaded = new History(file);
+  assert.equal(reloaded.getKickstartState('g1').probedAt, now);
+  assert.equal(reloaded.getKickstartState('g1').alertedAt, now + 1000);
+  assert.equal(reloaded.getKickstartState('g2').snoozedUntil, now + 3 * 86_400_000);
+  assert.equal(reloaded.getKickstartState('g3').completedUntil, now + 14 * 86_400_000);
+
+  reloaded.markCompleted('g1', now + 2 * 86_400_000, now);
+  reloaded.clearKickstartState('g1');
+  const cleared = new History(file).getKickstartState('g1');
+  assert.equal(cleared.probedAt, undefined);
+  assert.equal(cleared.alertedAt, undefined);
+  assert.equal(cleared.snoozedUntil, undefined);
+  assert.equal(cleared.completedUntil, now + 2 * 86_400_000);
+});

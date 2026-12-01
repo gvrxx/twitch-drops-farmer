@@ -2,12 +2,15 @@ import fs from 'node:fs';
 
 const MAX_CLAIMS = 500;
 const SAVE_EVERY_MS = 5 * 60_000;
+const DAY_MS = 86_400_000;
+const MAX_COMPLETED_DAYS = 14;
 
 // Drops claimed and watch time per game, kept in history.json in the data
 // folder so they survive restarts.
 export class History {
   claims = []; // newest first: { at, gameId, game, campaign, drop, image }
   watch = {}; // gameId -> { name, minutes }
+  kickstarts = {}; // gameId -> { alertedAt?, probedAt?, snoozedUntil?, completedUntil? }
   since = Date.now();
   #lastSave = 0;
 
@@ -17,10 +20,48 @@ export class History {
       const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
       if (Array.isArray(saved.claims)) this.claims = saved.claims.slice(0, MAX_CLAIMS);
       if (saved.watch && typeof saved.watch === 'object') this.watch = saved.watch;
+      if (saved.kickstarts && typeof saved.kickstarts === 'object') this.kickstarts = saved.kickstarts;
       if (Number.isFinite(saved.since)) this.since = saved.since;
     } catch {
       // No history yet, or an unreadable file: start fresh.
     }
+  }
+
+  getKickstartState(gameId) {
+    return this.kickstarts[gameId] ?? {};
+  }
+
+  markProbed(gameId, now = Date.now()) {
+    (this.kickstarts[gameId] ??= {}).probedAt = now;
+    this.save();
+  }
+
+  markAlerted(gameId, now = Date.now()) {
+    (this.kickstarts[gameId] ??= {}).alertedAt = now;
+    this.save();
+  }
+
+  snoozeGame(gameId, days = 3, now = Date.now()) {
+    (this.kickstarts[gameId] ??= {}).snoozedUntil = now + days * DAY_MS;
+    this.save();
+  }
+
+  markCompleted(gameId, endAtMs, now = Date.now()) {
+    const cap = now + MAX_COMPLETED_DAYS * DAY_MS;
+    const target = Number.isFinite(endAtMs) && endAtMs > now ? Math.min(endAtMs, cap) : now + 3 * DAY_MS;
+    const prev = this.kickstarts[gameId]?.completedUntil ?? 0;
+    (this.kickstarts[gameId] ??= {}).completedUntil = Math.max(prev, target);
+    this.save();
+  }
+
+  clearKickstartState(gameId) {
+    const entry = this.kickstarts[gameId];
+    if (!entry) return;
+    delete entry.probedAt;
+    delete entry.alertedAt;
+    delete entry.snoozedUntil;
+    if (!Object.keys(entry).length) delete this.kickstarts[gameId];
+    this.save();
   }
 
   addClaim(claim) {
@@ -40,7 +81,9 @@ export class History {
   save() {
     this.#lastSave = Date.now();
     try {
-      fs.writeFileSync(this.file, JSON.stringify({ since: this.since, claims: this.claims, watch: this.watch }, null, 2));
+      const tmp = `${this.file}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify({ since: this.since, claims: this.claims, watch: this.watch, kickstarts: this.kickstarts }, null, 2));
+      fs.renameSync(tmp, this.file);
     } catch {
       // A failed write loses at most a few minutes of watch time; keep farming.
     }
