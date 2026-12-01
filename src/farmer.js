@@ -5,6 +5,9 @@ const MAX_ALLOWLIST_PROBES = 8;
 const DORMANT_RECHECK_MS = 3 * 24 * 60 * MIN;
 const DORMANT_POLL_MS = 60 * MIN; // wakes hourly so a sleeping computer can't stretch the wait
 const CAMPAIGN_START_GRACE_MS = 5 * MIN; // lets Twitch mark a new campaign active
+const PROBE_MAX_MS = 10 * MIN; // try watching a live drops stream this long before asking for manual kickstart
+const PROBE_COOLDOWN_MS = 24 * 60 * MIN;
+const ALERT_COOLDOWN_MS = 72 * 60 * MIN;
 
 export class Farmer {
   paused = false;
@@ -14,6 +17,8 @@ export class Farmer {
   lastCampaignRefresh = 0;
   lastInventoryRefresh = 0;
   dormant = new Map(); // gameId -> { reason, nextCheckAt } for selected games with nothing to farm
+  kickstarts = new Map(); // gameId -> { streamer, displayName, viewers, detectedAt }
+  probing = null; // { gameId, login, displayName, viewers, startedAt }
   campaignsRefused = false; // Twitch refused the campaigns list at the last load (failed integrity check)
   #bad = new Map(); // login -> time until which we avoid it
   #wakeFn = null;
@@ -23,11 +28,14 @@ export class Farmer {
   #gameLookups = []; // names waiting to be resolved in the helper tab
   #unclaimed = null; // ids of drops known to be unclaimed at the last inventory check
 
-  constructor({ browser, store, config, log, loginHint, onChange, onGameFound, onClaim = () => {}, onWatch = () => {} }) {
+  constructor({ browser, store, config, log, loginHint, onChange, onGameFound, onClaim = () => {}, onWatch = () => {}, kickstartState = null, onKickstartNeeded = () => {}, onAutoStarted = () => {} }) {
     this.loginHint = loginHint;
     this.onGameFound = onGameFound;
     this.onClaim = onClaim; // (drop, campaign) for each newly claimed drop
     this.onWatch = onWatch; // (gameId, minutes) of video that actually played
+    this.kickstartState = kickstartState;
+    this.onKickstartNeeded = onKickstartNeeded;
+    this.onAutoStarted = onAutoStarted;
     this.browser = browser;
     this.store = store;
     this.config = config;
@@ -37,6 +45,17 @@ export class Farmer {
       this.#claimPending = true;
       this.wake();
     });
+  }
+
+  snoozeGame(gameId, days = 3) {
+    this.kickstartState?.snoozeGame(gameId, days);
+    this.kickstarts.delete(gameId);
+    if (this.probing?.gameId === gameId) {
+      this.probing = null;
+      this.wake();
+    }
+    this.log(`Snoozed kickstart alerts for ${this.#gameName(gameId)} for ${days} days.`);
+    this.onChange();
   }
 
   // Interrupts the current wait so the loop re-plans right away.
@@ -106,12 +125,21 @@ export class Farmer {
       return;
     }
 
-    const forced = await this.#refreshIfDue();
+    const { forced, campaignsChecked } = await this.#refreshIfDue();
+    await this.#reconcileKickstarts(campaignsChecked);
+
+    if (this.probing) {
+      await this.#runProbe();
+      return;
+    }
 
     // Nothing to plan with. Most likely Twitch refused the list; otherwise the page came back empty.
     if (this.store.campaigns.size === 0 && this.config.games.length) {
       await this.#stopWatching();
-      if (this.campaignsRefused) {
+      if (this.kickstarts.size > 0) {
+        this.#setPhase('idle', `Drops streams are live for ${this.kickstarts.size} selected game${this.kickstarts.size === 1 ? '' : 's'} — kickstart in your normal browser, then click Refresh now.`);
+        await this.#sleep(this.config.campaignRefreshMinutes * MIN);
+      } else if (this.campaignsRefused) {
         this.#setPhase('blocked', `Twitch is refusing to send your drop campaigns to this browser (failed integrity check), so nothing can be farmed. Trying again in ${this.config.campaignRefreshMinutes} minutes.`);
         await this.#sleep(this.config.campaignRefreshMinutes * MIN);
       } else {
@@ -205,23 +233,25 @@ export class Farmer {
     await this.browser.stopWatching();
   }
 
-  // Returns true when this refresh was requested rather than scheduled.
+  // Returns { forced, campaignsChecked }.
   async #refreshIfDue() {
     const now = Date.now();
-    const dormantUntil = this.#allDormant() ? this.#nextDormantCheck() : null;
-    if (dormantUntil && now < dormantUntil && !this.#forceRefresh && !this.#claimPending) return false;
+    const dormantUntil = !this.probing && this.#allDormant() ? this.#nextDormantCheck() : null;
+    if (dormantUntil && now < dormantUntil && !this.#forceRefresh && !this.#claimPending) return { forced: false, campaignsChecked: false };
     const force = this.#forceRefresh || dormantUntil != null;
     this.#forceRefresh = false;
+    let campaignsChecked = false;
 
     if (force || now - this.lastCampaignRefresh > this.config.campaignRefreshMinutes * MIN) {
       this.#setPhase('refreshing', 'Loading drop campaigns…');
       const since = Date.now();
       await this.browser.loadCampaigns(this.config.games.map((g) => g.name));
       this.lastCampaignRefresh = Date.now();
+      campaignsChecked = true;
       this.#noteRefusal(this.store.campaignsRefusedSince(since));
       this.log(`Loaded ${this.store.campaigns.size} campaigns.`, this.store.campaigns.size ? 'info' : 'warn');
     }
-    if (force || this.#claimPending || now - this.lastInventoryRefresh > this.config.inventoryRefreshMinutes * MIN) {
+    if (force || this.#claimPending || now - this.lastInventoryRefresh >= this.config.inventoryRefreshMinutes * MIN) {
       this.#claimPending = false;
       this.#setPhase('refreshing', 'Checking your drops inventory…');
       let clicked = 0;
@@ -233,7 +263,125 @@ export class Farmer {
       if (clicked > named) this.log(`Claimed ${clicked} drop${clicked > 1 ? 's' : ''}.`, 'success');
     }
     if (this.phase === 'refreshing') this.#setPhase(this.watching ? 'watching' : 'searching');
-    return force;
+    return { forced: force, campaignsChecked };
+  }
+
+  // Manages 10-minute auto-start probes and kickstart alerts when Twitch refuses /drops/campaigns.
+  async #reconcileKickstarts(campaignsChecked) {
+    const now = Date.now();
+    const selected = new Set(this.config.games.map((g) => g.id));
+    for (const id of this.kickstarts.keys()) if (!selected.has(id)) this.kickstarts.delete(id);
+
+    // Check active 10-minute probe result first.
+    if (this.probing) {
+      const p = this.probing;
+      if (!selected.has(p.gameId)) {
+        this.probing = null;
+        await this.#stopWatching();
+      } else if (this.store.farmableCampaigns(p.gameId, now).length > 0) {
+        this.probing = null;
+        this.kickstarts.delete(p.gameId);
+        this.kickstartState?.clearKickstartState(p.gameId);
+        const camp = this.store.farmableCampaigns(p.gameId, now)[0];
+        this.log(`Auto-started farming ${this.#gameName(p.gameId)}!`, 'success');
+        this.onAutoStarted({
+          gameId: p.gameId,
+          gameName: this.#gameName(p.gameId),
+          boxArtURL: this.#gameBoxArt(p.gameId),
+          campaignName: camp?.name,
+          streamer: p.login,
+        });
+      } else if (now - p.startedAt >= PROBE_MAX_MS) {
+        this.probing = null;
+        await this.#stopWatching();
+        this.kickstartState?.markProbed(p.gameId, now);
+        this.#flagKickstart(p.gameId, { login: p.login, displayName: p.displayName, viewers: p.viewers }, now);
+      }
+    }
+
+    // Clear kickstart state for any game that now has a farmable campaign in Inventory.
+    for (const g of this.config.games) {
+      if (this.store.farmableCampaigns(g.id, now).length === 0) continue;
+      this.kickstarts.delete(g.id);
+      const ks = this.kickstartState?.getKickstartState(g.id);
+      if (ks && (ks.alertedAt || ks.probedAt || ks.snoozedUntil)) this.kickstartState.clearKickstartState(g.id);
+    }
+
+    if (!this.campaignsRefused || !campaignsChecked || this.config.games.length === 0) return;
+
+    const hasFarmable = this.config.games.some((g) => this.store.farmableCampaigns(g.id, now).length > 0);
+    for (const g of this.config.games) {
+      if (this.probing?.gameId === g.id) continue;
+      // Skip games that already have any active campaign visible in store.
+      const hasAnyActive = [...this.store.campaigns.values()].some((c) => c.gameId === g.id && this.store.isActive(c, now));
+      if (hasAnyActive) continue;
+      const ks = this.kickstartState?.getKickstartState(g.id) ?? {};
+      if ((ks.snoozedUntil && ks.snoozedUntil > now) || (ks.completedUntil && ks.completedUntil > now)) {
+        this.kickstarts.delete(g.id);
+        continue;
+      }
+      const streams = (await this.browser.findStreams(g.id)).filter((s) => !this.#isBad(s.login));
+      if (streams.length === 0) {
+        this.kickstarts.delete(g.id);
+        continue;
+      }
+      const top = streams[0];
+      const recentlyProbed = ks.probedAt && now - ks.probedAt < PROBE_COOLDOWN_MS;
+      if (!hasFarmable && !this.probing && !recentlyProbed) {
+        this.probing = { gameId: g.id, login: top.login, displayName: top.displayName ?? top.login, viewers: top.viewers ?? 0, startedAt: now };
+        this.kickstarts.delete(g.id);
+        this.log(`Drops streams are live for ${this.#gameName(g.id)}; watching ${this.probing.displayName} for 10 min to see if drops start automatically.`);
+      } else {
+        this.#flagKickstart(g.id, top, now);
+      }
+    }
+    this.onChange();
+  }
+
+  #flagKickstart(gameId, stream, now = Date.now()) {
+    const info = {
+      streamer: stream.login,
+      displayName: stream.displayName ?? stream.login,
+      viewers: stream.viewers ?? 0,
+      detectedAt: now,
+    };
+    this.kickstarts.set(gameId, info);
+    const ks = this.kickstartState?.getKickstartState(gameId) ?? {};
+    const recentlyAlerted = ks.alertedAt && now - ks.alertedAt < ALERT_COOLDOWN_MS;
+    if (!recentlyAlerted) {
+      this.kickstartState?.markAlerted(gameId, now);
+      this.log(`Drops live for ${this.#gameName(gameId)} (${info.displayName}) — manual kickstart needed.`, 'warn');
+      this.onKickstartNeeded({
+        gameId,
+        gameName: this.#gameName(gameId),
+        boxArtURL: this.#gameBoxArt(gameId),
+        ...info,
+      });
+    }
+    this.onChange();
+  }
+
+  async #runProbe() {
+    const p = this.probing;
+    if (this.watching?.login !== p.login) {
+      await this.browser.watch(p.login);
+      this.watching = {
+        login: p.login,
+        displayName: p.displayName,
+        gameId: p.gameId,
+        campaignIds: [],
+        since: Date.now(),
+        stallSince: Date.now(),
+        loadedAt: Date.now(),
+        lastCheck: Date.now(),
+        progressAtStart: 0,
+        lastVideoTime: null,
+        badChecks: 0,
+        reloaded: false,
+      };
+    }
+    this.#setPhase('watching', `Testing ${p.displayName} for 10 min to see if ${this.#gameName(p.gameId)} drops start…`);
+    await this.#watchUntilNextRefresh();
   }
 
   // Logs only when the refusal starts or stops, not on every retry.
@@ -288,7 +436,11 @@ export class Farmer {
     if (this.#unclaimed) {
       for (const d of drops) {
         if (!d.claimed || !this.#unclaimed.has(d.id)) continue;
-        this.onClaim(d, this.store.campaigns.get(d.campaignId));
+        const camp = this.store.campaigns.get(d.campaignId);
+        this.onClaim(d, camp);
+        if (camp?.gameId && this.store.campaignDrops(camp).length > 0 && this.store.pendingDrops(camp).length === 0) {
+          this.kickstartState?.markCompleted(camp.gameId, Date.parse(camp.endAt));
+        }
         reported++;
       }
     }
@@ -457,6 +609,10 @@ export class Farmer {
 
   #gameName(gameId) {
     return this.store.games.get(gameId)?.name ?? this.config.games.find((g) => g.id === gameId)?.name ?? gameId;
+  }
+
+  #gameBoxArt(gameId) {
+    return this.store.games.get(gameId)?.boxArtURL ?? this.config.games.find((g) => g.id === gameId)?.boxArtURL ?? null;
   }
 }
 

@@ -10,10 +10,10 @@ const until = async (check) => {
 };
 
 // A browser stand-in where the campaigns page shows whatever `listing` holds.
-function setup({ listing, games = [{ id: 'g1', name: 'Quiet Game' }], streams = [], playerReloadHours = 4, farmOrder, onClaim, refuse = false, prepare = () => {} }) {
+function setup({ listing, games = [{ id: 'g1', name: 'Quiet Game' }], streams = [], playerReloadHours = 4, farmOrder, onClaim, onKickstartNeeded, onAutoStarted, kickstartState, refuse = false, prepare = () => {} }) {
   const store = new Store();
   const browser = new EventEmitter();
-  const calls = { campaigns: 0, reloads: 0 };
+  const calls = { campaigns: 0, reloads: 0, findStreams: 0 };
   let videoTime = 0;
   Object.assign(browser, {
     closed: false,
@@ -36,7 +36,10 @@ function setup({ listing, games = [{ id: 'g1', name: 'Quiet Game' }], streams = 
       return 0;
     },
     loadInventory: async () => {},
-    findStreams: async (gameId) => (typeof streams === 'function' ? streams(gameId) : streams),
+    findStreams: async (gameId) => {
+      calls.findStreams++;
+      return typeof streams === 'function' ? streams(gameId) : streams;
+    },
     isChannelLive: async () => false,
     stopWatching: async () => {},
     clearHelper: async () => {},
@@ -47,7 +50,7 @@ function setup({ listing, games = [{ id: 'g1', name: 'Quiet Game' }], streams = 
     },
   });
   const config = { games, autoClaim: true, inventoryRefreshMinutes: 5, campaignRefreshMinutes: 30, playerReloadHours, farmOrder };
-  const farmer = new Farmer({ browser, store, config, log: (m) => process.env.DEBUG_FARMER && console.log('LOG', new Date().toISOString(), m), onChange: () => {}, onGameFound: () => {}, onClaim });
+  const farmer = new Farmer({ browser, store, config, log: (m) => process.env.DEBUG_FARMER && console.log('LOG', new Date().toISOString(), m), onChange: () => {}, onGameFound: () => {}, onClaim, onKickstartNeeded, onAutoStarted, kickstartState });
   const stop = async () => {
     browser.closed = true;
     farmer.wake();
@@ -217,8 +220,10 @@ test('a refused campaigns list shows as blocked, not as no live streams', async 
 });
 
 test('farming resumes once Twitch sends the campaigns again', async () => {
-  const { farmer, browser, logs, stop } = setup({ listing: [event], streams: [stream], refuse: true });
+  let refused = true;
+  const { farmer, browser, logs, stop } = setup({ listing: [event], streams: () => (refused ? [] : [stream]), refuse: true });
   await until(() => farmer.phase === 'blocked');
+  refused = false;
   browser.refuse = false;
   farmer.wake({ refresh: true });
   await until(() => farmer.phase === 'watching');
@@ -269,5 +274,132 @@ test('while the list is refused, a game with nothing visible is not called event
   const { reason, nextCheckAt } = farmer.dormant.get('g1');
   assert.match(reason, /Can't see its campaigns/);
   assert.ok(nextCheckAt - Date.now() <= 30 * 60_000 + 1000);
+  await stop();
+});
+
+function memKickstartState() {
+  const map = {};
+  return {
+    getKickstartState: (id) => map[id] ?? {},
+    markProbed: (id, now = Date.now()) => { (map[id] ??= {}).probedAt = now; },
+    markAlerted: (id, now = Date.now()) => { (map[id] ??= {}).alertedAt = now; },
+    snoozeGame: (id, days = 3, now = Date.now()) => { (map[id] ??= {}).snoozedUntil = now + days * 86_400_000; },
+    markCompleted: (id, endAtMs, now = Date.now()) => { (map[id] ??= {}).completedUntil = Math.min(endAtMs, now + 14 * 86_400_000); },
+    clearKickstartState: (id) => {
+      if (!map[id]) return;
+      delete map[id].probedAt;
+      delete map[id].alertedAt;
+      delete map[id].snoozedUntil;
+    },
+  };
+}
+
+test('when campaigns are refused and idle, probes live drops stream and auto-starts if inventory picks it up', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
+  const autoStarted = [];
+  const ks = memKickstartState();
+  const { farmer, browser, stop } = setup({
+    listing: [],
+    streams: [stream],
+    refuse: true,
+    kickstartState: ks,
+    onAutoStarted: (info) => autoStarted.push(info),
+  });
+  for (let i = 0; i < 30 && !farmer.probing; i++) await new Promise((r) => setImmediate(r));
+  assert.equal(farmer.probing?.gameId, 'g1');
+  assert.equal(farmer.phase, 'watching');
+
+  // After 5 minutes, inventory sees the campaign started.
+  browser.inventory = { data: { currentUser: { inventory: { dropCampaignsInProgress: [event] } } } };
+  await advance(t, 6);
+  assert.equal(farmer.probing, null);
+  assert.equal(autoStarted.length, 1);
+  assert.equal(autoStarted[0].gameId, 'g1');
+  assert.equal(farmer.phase, 'watching');
+  await stop();
+});
+
+test('when 10-minute probe fails, flags kickstart needed and deduplicates Discord alert for 72h', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
+  const alerts = [];
+  const ks = memKickstartState();
+  const { farmer, stop } = setup({
+    listing: [],
+    streams: [stream],
+    refuse: true,
+    kickstartState: ks,
+    onKickstartNeeded: (info) => alerts.push(info),
+  });
+  for (let i = 0; i < 30 && !farmer.probing; i++) await new Promise((r) => setImmediate(r));
+  assert.equal(farmer.probing?.gameId, 'g1');
+
+  // Inventory stays empty past the 10-minute probe window.
+  await advance(t, 12);
+  assert.equal(farmer.probing, null);
+  assert.equal(farmer.watching, null);
+  assert.equal(farmer.kickstarts.get('g1')?.streamer, 'streamer');
+  assert.equal(alerts.length, 1);
+
+  // Forced refresh 30 min later must not re-alert within 72h cooldown.
+  t.mock.timers.tick(30 * 60_000);
+  farmer.wake({ refresh: true });
+  for (let i = 0; i < 30; i++) await new Promise((r) => setImmediate(r));
+  assert.equal(alerts.length, 1);
+  await stop();
+});
+
+test('when busy farming Game A, flags Game B for kickstart immediately without interrupting Game A', async () => {
+  const alerts = [];
+  const ks = memKickstartState();
+  const campA = { ...other, id: 'cA', game: { id: 'A', displayName: 'Game A', __typename: 'Game' } };
+  const { farmer, stop } = setup({
+    listing: [],
+    games: [{ id: 'A', name: 'Game A' }, { id: 'B', name: 'Game B' }],
+    streams: (id) => [{ login: `${id.toLowerCase()}-streamer`, displayName: `${id} Streamer`, viewers: 100 }],
+    refuse: true,
+    kickstartState: ks,
+    onKickstartNeeded: (info) => alerts.push(info),
+    prepare(browser) {
+      browser.inventory = { data: { currentUser: { inventory: { dropCampaignsInProgress: [campA] } } } };
+    },
+  });
+  await until(() => farmer.phase === 'watching' && alerts.length === 1);
+  assert.equal(farmer.watching.gameId, 'A');
+  assert.equal(farmer.probing, null);
+  assert.equal(farmer.kickstarts.get('B')?.streamer, 'b-streamer');
+  assert.equal(alerts[0].gameId, 'B');
+  await stop();
+});
+
+test('snoozeGame and completedUntil suppress kickstart alerts, and inventory recovery clears kickstart', async () => {
+  const alerts = [];
+  const ks = memKickstartState();
+  ks.markCompleted('g2', Date.now() + 86_400_000);
+  const { farmer, browser, stop } = setup({
+    listing: [],
+    games: [{ id: 'g1', name: 'Quiet Game' }, { id: 'g2', name: 'Done Game' }],
+    streams: (id) => [{ login: `${id}-streamer`, displayName: `${id} Streamer`, viewers: 50 }],
+    refuse: true,
+    kickstartState: ks,
+    onKickstartNeeded: (info) => alerts.push(info),
+    prepare() {
+      // Pre-mark g1 as recently probed so it goes straight to kickstart alert.
+      ks.markProbed('g1');
+    },
+  });
+  await until(() => farmer.kickstarts.has('g1'));
+  assert.equal(farmer.kickstarts.has('g2'), false);
+  assert.equal(alerts.length, 1);
+
+  farmer.snoozeGame('g1');
+  assert.equal(farmer.kickstarts.has('g1'), false);
+  assert.ok(ks.getKickstartState('g1').snoozedUntil > Date.now());
+
+  // Now simulate manual kickstart: campaign appears in inventory on refresh.
+  browser.inventory = { data: { currentUser: { inventory: { dropCampaignsInProgress: [event] } } } };
+  farmer.wake({ refresh: true });
+  await until(() => farmer.phase === 'watching');
+  assert.equal(ks.getKickstartState('g1').alertedAt, undefined);
+  assert.equal(ks.getKickstartState('g1').snoozedUntil, undefined);
   await stop();
 });
