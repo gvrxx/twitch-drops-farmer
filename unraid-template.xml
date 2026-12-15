@@ -54,6 +54,14 @@
           Mode="" Description="Timezone for log timestamps (e.g. Europe/Bucharest)."
           Type="Variable" Display="always" Required="false" Mask="false">Europe/London</Config>
 
+  <Config Name="DropsAlerts Discovery" Target="DROPS_ALERTS" Default="true"
+          Mode="" Description="Fetch public campaigns from DropsAlerts every 15 minutes."
+          Type="Variable" Display="advanced" Required="false" Mask="false">true</Config>
+
+  <Config Name="Discord Campaign Alerts" Target="DISCORD_NOTIFY_CAMPAIGNS" Default="false"
+          Mode="" Description="Send a Discord alert for newly active campaigns on selected games."
+          Type="Variable" Display="advanced" Required="false" Mask="false">false</Config>
+
   <Config Name="Discord Webhook URL" Target="DISCORD_WEBHOOK_URL" Default=""
           Mode="" Description="Optional Discord webhook URL (https://discord.com/api/webhooks/...) for auto-start and claimed-drop notifications."
           Type="Variable" Display="always" Required="false" Mask="true"/>

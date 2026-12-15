@@ -227,6 +227,9 @@ export class Store {
   dormantReason(gameId, now = Date.now()) {
     const active = [...this.campaigns.values()].filter((c) => c.gameId === gameId && this.isActive(c, now));
     if (active.length === 0) return 'No active event';
+    const unfinished = active.filter((c) => c.accountConnected !== false)
+      .flatMap((c) => this.campaignDrops(c)).some((d) => !d.claimed && d.current < d.required);
+    if (unfinished) return 'Not enough time left';
     return active.some((c) => c.accountConnected === false) ? 'Game account not linked' : 'All drops earned';
   }
 

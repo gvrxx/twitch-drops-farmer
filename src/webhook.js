@@ -103,6 +103,18 @@ export function createWebhook({ url = '', notifyClaims = true, notifyKickstart =
       return post({ embeds: [embed] });
     },
 
+    async sendCampaigns(campaigns) {
+      // Names come from a public feed. Keep mentions and links out of the message.
+      const plain = (s) => s.replace(/[^\p{L}\p{N} ()+-]/gu, ' ').slice(0, 80);
+      const lines = campaigns.slice(0, 10).map((c) => `${plain(c.gameName)} — ${plain(c.name)}`);
+      if (campaigns.length > lines.length) lines.push(`Plus ${campaigns.length - lines.length} more`);
+      return post({
+        allowed_mentions: { parse: [] },
+        embeds: [{ title: 'New campaigns on DropsAlerts', description: lines.join('\n'),
+          url: 'https://www.twitch.tv/drops/campaigns', color: 0x7c4dff }],
+      });
+    },
+
     async sendTest() {
       return post(
         {

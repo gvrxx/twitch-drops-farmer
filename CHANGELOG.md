@@ -2,6 +2,13 @@
 
 Each version is published on the [Releases page](https://github.com/gvrxx/twitch-drops-farmer/releases), with a Docker image tagged the same. The version the app is running shows next to its name on the dashboard.
 
+## Unreleased
+
+- Discover active and upcoming public campaigns through DropsAlerts, with local caching and optional Discord alerts for selected games. Twitch continues to supply progress and claim status.
+- Stop playback when a channel redirects, changes category or fails and there is no replacement.
+- Keep rapid game selections, keyboard focus and the saved game order across dashboard updates.
+- Show remaining minutes in the last hour and skip unfinishable campaigns in the displayed order. Distinguish missed deadlines from earned rewards.
+
 ## 1.1.2 (2026-12-01)
 
 - **Claimed drop progress bars:** Claimed drops now render a full (100% green) progress bar even when Twitch no longer reports watched minutes for completed drops.

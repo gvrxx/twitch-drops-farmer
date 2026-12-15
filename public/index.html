@@ -95,7 +95,7 @@
   @media (max-width: 560px) {
     .game { grid-template-columns: auto 40px 1fr; }
     .game .order { grid-column: 2 / -1; }
-    .game img { width: 40px; height: 54px; }
+    .game > img { width: 40px; height: 54px; }
   }
 </style>
 </head>
@@ -145,7 +145,13 @@
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const safeUrl = (u) => (/^https:\/\//.test(u ?? '') ? esc(u) : '');
   const ago = (t) => { if (!t) return 'never'; const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'just now' : `${m} min ago`; };
-  const left = (iso) => { const ms = Date.parse(iso) - Date.now(); if (!(ms > 0)) return ''; const h = ms / 3.6e6; return h > 48 ? `${Math.round(h / 24)} days left` : `${Math.round(h)} h left`; };
+  const left = (iso) => {
+    const ms = Date.parse(iso) - Date.now();
+    if (!(ms > 0)) return '';
+    if (ms < 3.6e6) return `${Math.ceil(ms / 60000)} min left`;
+    const h = ms / 3.6e6;
+    return h > 48 ? `${Math.round(h / 24)} days left` : `${Math.round(h)} h left`;
+  };
 
   async function post(path, body = {}) {
     const res = await fetch('/api/' + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
@@ -172,7 +178,39 @@
     return `<div class="summary muted">${claimed} of ${drops.length} drops claimed${next ? ` · closest: ${esc(next.name)} ${next.current}/${next.required} min` : ''}</div>`;
   }
 
+  // Keep the latest local list until its save has appeared on the event stream.
+  // Several clicks during a single request collapse into the latest full list.
+  let pendingGames = null;
+  let saving = false;
+  let savedRevision = 0;
+  async function saveGames(games) {
+    pendingGames = games;
+    if (saving) return;
+    saving = true;
+    try {
+      let sent;
+      do {
+        sent = pendingGames;
+        const result = await post('games', { games: sent });
+        if (!result.ok) {
+          pendingGames = null;
+          render();
+          return;
+        }
+        savedRevision = result.gamesRevision;
+      } while (pendingGames !== sent);
+      if (state.gamesRevision >= savedRevision) pendingGames = null;
+    } catch {
+      pendingGames = null;
+      render();
+      alert('Could not save your games. Check the connection and try again.');
+    } finally {
+      saving = false;
+    }
+  }
+
   function selectedGames() {
+    if (pendingGames) return [...pendingGames];
     return state.games.filter((g) => g.priority != null).sort((a, b) => a.priority - b.priority).map((g) => ({ id: g.id, name: g.name, boxArtURL: g.boxArtURL }));
   }
 
@@ -181,6 +219,10 @@
     const labels = { starting: 'Starting', login: 'Login needed', refreshing: 'Refreshing', searching: 'Searching', watching: 'Farming', idle: 'Idle', dormant: 'Dormant', blocked: 'Blocked by Twitch', paused: 'Paused' };
     s.className = 'pill' + (state.phase === 'watching' ? (state.probing ? ' warn' : ' ok') : state.phase === 'blocked' ? ' bad' : ['login', 'idle', 'dormant', 'paused'].includes(state.phase) ? ' warn' : '');
     s.lastElementChild.textContent = state.probing && state.phase === 'watching' ? 'Probing' : (labels[state.phase] ?? state.phase);
+    if (state.phase === 'blocked' && hasCatalog()) {
+      s.className = 'pill warn';
+      s.lastElementChild.textContent = 'Awaiting Twitch progress';
+    }
     $('pause').textContent = state.paused ? 'Resume' : 'Pause';
     $('autoclaim').checked = state.autoClaim;
     const view = $('view');
@@ -212,16 +254,19 @@
 
   function renderNow() {
     const w = state.watching;
-    // With campaigns known from the inventory the app still farms, so this is a note, not an error.
     const known = state.games.some((g) => g.campaigns.length);
-    const refused = !state.campaignsRefused ? '' : known
-      ? '<div class="alert note">Twitch refused the full campaign list at the last check ("failed integrity check"). The app farms the campaigns your inventory shows as started, but it can\'t find new ones. See Troubleshooting in the README.</div>'
-      : '<div class="alert">Twitch refused to send your drop campaigns at the last check ("failed integrity check"). It is blocking this automated browser from the campaign list, so there\'s nothing to farm. See Troubleshooting in the README.</div>';
+    const catalog = state.catalog;
+    const source = hasCatalog()
+      ? `<div class="muted">Discovery via <a href="https://dropsalerts.com/" target="_blank" rel="noopener">DropsAlerts</a> · ${catalog.status === 'cached' ? 'cached list' : 'updated'} ${ago(catalog.checkedAt)}${state.campaignsRefused ? ' · Twitch list unavailable' : ''}. Check <a href="https://www.twitch.tv/drops/campaigns" target="_blank" rel="noopener">Twitch</a> for eligibility.</div>`
+      : catalog?.status === 'unavailable' ? '<div class="alert note">DropsAlerts unavailable. Retrying automatically.</div>' : '';
+    const refused = !state.campaignsRefused || hasCatalog() ? '' : known
+      ? '<div class="alert note">Twitch campaign list unavailable. Inventory tracking continues.</div>'
+      : '<div class="alert">Twitch campaign list unavailable. No campaigns in inventory yet.</div>';
     const probingNote = state.probing
       ? `<div class="alert note">Testing <strong>${esc(state.probing.displayName)}</strong> for <strong>${esc(state.probing.gameName)}</strong> (up to 10 min) to see if drops start automatically…</div>`
       : '';
     // The blocked status message repeats the alert, so show just the alert then.
-    const msg = refused + probingNote + (state.message && !(refused && state.phase === 'blocked') && !state.probing ? `<div class="muted">${esc(state.message)}</div>` : '');
+    const msg = source + refused + probingNote + (state.message && !(state.campaignsRefused && state.phase === 'blocked') && !state.probing ? `<div class="muted">${esc(state.message)}</div>` : '');
     if (!w) {
       $('now').innerHTML = `<div class="now-head"><strong>Not watching anything</strong></div>${msg}
         <div class="muted">Campaigns checked ${ago(state.lastCampaignRefresh)} · inventory checked ${ago(state.lastInventoryRefresh)}${state.user ? ` · logged in as ${esc(state.user.displayName ?? state.user.login)}` : ''}</div>`;
@@ -239,9 +284,20 @@
       <div class="muted">Inventory checked ${ago(state.lastInventoryRefresh)}${state.user ? ` · logged in as ${esc(state.user.displayName ?? state.user.login)}` : ''}</div>`;
   }
 
-  // Roughly what the app can still earn in a campaign, to mirror its farming order.
-  const farmable = (c) => c.accountConnected !== false && (!c.drops.length || c.drops.some((d) => !d.claimed && (!d.required || d.current < d.required)));
-  const soonestEnd = (g) => Math.min(Infinity, ...g.campaigns.filter(farmable).map((c) => Date.parse(c.endAt) || Infinity));
+  const hasCatalog = () => ['ready', 'cached'].includes(state.catalog?.status);
+  const hasActive = (g) => g.campaigns.length > 0 || g.listings?.some((c) => !c.upcoming);
+  const soonestEnd = (g) => Math.min(Infinity, ...g.campaigns.filter((c) => c.farmable).map((c) => Date.parse(c.endAt) || Infinity));
+
+  function publicListing(c) {
+    const when = c.upcoming ? 'Starts ' + new Date(c.start).toLocaleString() : left(new Date(c.end).toISOString());
+    return `<div class="campaign"><strong>${esc(c.name)}</strong>
+      <span class="muted">· DropsAlerts · ${when}${c.restricted ? ' · specific channels only' : ''}</span>
+      ${(c.drops ?? []).map((d) => {
+        const requirement = [d.minutes && `${d.minutes} min`, d.subs && `${d.subs} sub${d.subs === 1 ? '' : 's'}`].filter(Boolean).join(' + ');
+        return `<div class="drop">${d.image ? `<img loading="lazy" src="${safeUrl(d.image)}" alt="">` : '<span></span>'}
+          <div>${esc(d.name)}</div><div class="min">${requirement || 'Check Twitch'}</div></div>`;
+      }).join('')}</div>`;
+  }
 
   // Selected games in the order the app tries them.
   function farmingOrder() {
@@ -251,7 +307,22 @@
     return [...sel].sort((a, b) => ends.get(a.id) - ends.get(b.id) || 0);
   }
 
+  // A state event can otherwise move a checkbox between pointerdown and click,
+  // or shift the next row under the pointer during a series of quick selections.
+  let selectionTimer = null;
+  function holdGameRows() {
+    clearTimeout(selectionTimer);
+    selectionTimer = setTimeout(() => {
+      selectionTimer = null;
+      preserveFocus(renderGames);
+    }, 650);
+  }
+  $('games').addEventListener('pointerdown', (e) => {
+    if (e.target.dataset.act === 'toggle') holdGameRows();
+  });
+
   function renderGames() {
+    if (selectionTimer !== null) return;
     $('order').value = state.farmOrder;
     $('gameshint').textContent = state.farmOrder === 'ending'
       ? '· tick to farm; numbers show the farming order, ↑↓ breaks ties'
@@ -265,20 +336,32 @@
     // Selected games come first; a labelled divider starts the rest.
     const firstOther = state.games.findIndex((g) => !sel.some((s) => s.id === g.id));
     $('games').innerHTML = state.games.map((g, i) => {
-      const divider = sel.length && i === firstOther ? `<div class="divider">Other games with drops</div>` : '';
+      const divider = i === firstOther && (sel.length || hasCatalog())
+        ? `<div class="divider"><button data-act="collapse" data-key="others" aria-expanded="${!collapsed.has('others')}">${collapsed.has('others') ? 'Show' : 'Hide'} ${sel.length ? 'other ' : ''}games (${state.games.length - firstOther})</button></div>` : '';
       const idx = sel.findIndex((s) => s.id === g.id);
       const on = idx >= 0;
+      if (!on && collapsed.has('others') && (sel.length || hasCatalog())) return divider;
       const rank = order.findIndex((s) => s.id === g.id);
+      const listings = g.listings ?? [];
+      const upcoming = listings.filter((c) => c.upcoming).length;
+      const active = g.campaigns.length + listings.length - upcoming;
+      const count = [...g.campaigns, ...listings].reduce((n, c) => n + (c.drops?.length ?? 0), 0);
+      const listingSummary = listings.map((c) => c.upcoming ? `${esc(c.name)} starts ${new Date(c.start).toLocaleDateString()}` : `${esc(c.name)} · ${left(new Date(c.end).toISOString())}`).join(' · ');
       return `${divider}<div class="game" data-id="${esc(g.id)}">
         <input type="checkbox" ${on ? 'checked' : ''} data-act="toggle" aria-label="Farm ${esc(g.name)}">
-        ${g.boxArtURL ? `<img src="${safeUrl(g.boxArtURL)}" alt="">` : '<img alt="">'}
+        ${g.boxArtURL ? `<img loading="lazy" src="${safeUrl(g.boxArtURL)}" alt="">` : '<img alt="">'}
         <div><div class="name">${on ? `${rank + 1}. ` : ''}${esc(g.name)}</div>
-          <div class="muted">${g.campaigns.length} active campaign${g.campaigns.length === 1 ? '' : 's'}</div>
+          <div class="muted">${active} active campaign${active === 1 ? '' : 's'}${upcoming ? ` · ${upcoming} upcoming` : ''}</div>
+          ${!on && listings.length ? `<div class="muted">${listingSummary}</div>` : ''}
           ${g.kickstart ? `<div class="kickstart"><div class="kickstart-text"><strong>Possible Drops — verify on Twitch:</strong> streamers tagged <code>DropsEnabled</code> are live. Check Campaigns; if active, watch ${esc(g.kickstart.displayName)} for ~1–2 min in your normal browser, then click <strong>Refresh now</strong>.</div><div class="kickstart-actions"><a class="button" href="https://www.twitch.tv/drops/campaigns" target="_blank" rel="noopener">Check Campaigns</a><a class="button" href="https://www.twitch.tv/${encodeURIComponent(g.kickstart.streamer)}" target="_blank" rel="noopener">Open ${esc(g.kickstart.displayName)}</a><button type="button" data-act="snooze">Snooze 7 days</button></div></div>` : ''}
-          ${g.dormant && !g.kickstart ? `<div class="dormant${g.dormant.reason === 'Game account not linked' ? ' unlinked' : ''}">Dormant: ${esc(g.dormant.reason)} · next check ${new Date(g.dormant.nextCheckAt).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</div>` : ''}
-          ${on && g.campaigns.some((c) => c.drops.length) ? foldButton(g.id, g.campaigns.reduce((n, c) => n + c.drops.length, 0)) : ''}</div>
+          ${g.dormant && !g.kickstart ? `<div class="dormant${g.dormant.reason === 'Game account not linked' ? ' unlinked' : ''}">Dormant: ${listings.some((c) => !c.upcoming) ? 'No confirmed progress for public listings' : esc(g.dormant.reason)} · next check ${new Date(g.dormant.nextCheckAt).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</div>` : ''}
+          ${on && count ? foldButton(g.id, count) : ''}</div>
         <div class="order">${on ? `<button data-act="up" ${idx === 0 ? 'disabled' : ''} aria-label="Higher priority">↑</button><button data-act="down" ${idx === sel.length - 1 ? 'disabled' : ''} aria-label="Lower priority">↓</button>` : ''}</div>
-        ${on && g.campaigns.length ? `<div class="campaigns">${collapsed.has(g.id) ? dropSummary(g.campaigns) : g.campaigns.map(campaignBlock).join('')}</div>` : ''}
+        ${on && (g.campaigns.length || listings.length) ? `<div class="campaigns">
+          ${collapsed.has(g.id) && count
+            ? (g.campaigns.length ? dropSummary(g.campaigns) : '') + (listings.length ? `<div class="muted">${listingSummary}</div>` : '')
+            : g.campaigns.map(campaignBlock).join('') + listings.map(publicListing).join('')}
+        </div>` : ''}
       </div>`;
     }).join('');
   }
@@ -292,7 +375,7 @@
       .sort((a, b) => sel.has(b.g.id) - sel.has(a.g.id) || a.g.name.localeCompare(b.g.name));
     if (!rows.length) {
       const loaded = state.games.some((g) => g.campaigns.length);
-      $('linking').innerHTML = `<div class="empty muted">${loaded ? 'Every active campaign is linked.' : 'Campaigns show here once they load.'}</div>`;
+      $('linking').innerHTML = `<div class="empty muted">${loaded ? 'No known linking issues for campaigns reported by Twitch.' : 'Twitch reports account linking here when available.'}</div>`;
       return;
     }
     const mine = rows.filter((r) => sel.has(r.g.id));
@@ -302,13 +385,13 @@
       const url = camps.find((c) => c.accountLinkURL)?.accountLinkURL;
       const ends = Math.min(...camps.map((c) => Date.parse(c.endAt) || Infinity));
       return `<div class="row">
-        ${g.boxArtURL ? `<img src="${safeUrl(g.boxArtURL)}" alt="">` : '<img alt="">'}
+        ${g.boxArtURL ? `<img loading="lazy" src="${safeUrl(g.boxArtURL)}" alt="">` : '<img alt="">'}
         <div><div class="name${sel.has(g.id) ? ' unlinked-note' : ''}">${esc(g.name)}${sel.has(g.id) ? ' <span class="tag">· selected</span>' : ''}</div>
           <div class="muted">${camps.map((c) => esc(c.name)).join(', ')}${Number.isFinite(ends) ? ` · ${left(new Date(ends).toISOString())}` : ''}</div></div>
         ${url ? `<a class="button" href="${safeUrl(url)}" target="_blank" rel="noopener">Link account</a>` : '<span class="muted">No link given</span>'}
       </div>`;
     };
-    $('linking').innerHTML = (mine.length ? mine.map(row).join('') : '<div class="more muted">All your selected games are linked.</div>')
+    $('linking').innerHTML = (mine.length ? mine.map(row).join('') : '<div class="more muted">No known linking issues for your selected games.</div>')
       + (others.length ? `<div class="more"><button data-act="collapse" data-key="linking-others" aria-expanded="${showOthers}">${showOthers ? 'Hide other games' : `Show ${others.length} other game${others.length === 1 ? '' : 's'}`}</button></div>` : '')
       + (showOthers ? others.map(row).join('') : '')
       + '<div class="more muted">After linking, click <strong>Refresh now</strong> so the app picks it up.</div>';
@@ -346,7 +429,27 @@
     if (atBottom) el.scrollTop = el.scrollHeight;
   }
 
-  function render() { renderStatus(); renderNow(); renderGames(); renderLinking(); renderHistory(); renderLog(); }
+  function preserveFocus(update) {
+    const el = document.activeElement;
+    const link = el?.closest('a');
+    const action = el?.dataset.act;
+    const id = el?.closest('.game')?.dataset.id;
+    update();
+    if (!el || el.isConnected) return;
+    if (link) {
+      const match = [...document.links].find((a) => a.href === link.href && a.closest('.game')?.dataset.id === id);
+      match?.focus({ preventScroll: true });
+      return;
+    }
+    if (!action) return;
+    const section = id ? [...document.querySelectorAll('.game')].find((g) => g.dataset.id === id) : document;
+    const target = [...(section?.querySelectorAll('[data-act]') ?? [])].find((b) =>
+      b.dataset.act === action && b.dataset.key === el.dataset.key);
+    (target?.disabled ? section?.querySelector('input') : target)?.focus({ preventScroll: true });
+  }
+  function render() {
+    preserveFocus(() => { renderStatus(); renderNow(); renderGames(); renderLinking(); renderHistory(); renderLog(); });
+  }
 
   for (const id of ['now', 'linking', 'history']) {
     $(id).addEventListener('click', (e) => {
@@ -363,13 +466,15 @@
     let sel = selectedGames();
     const i = sel.findIndex((g) => g.id === id);
     if (act === 'toggle') {
-      sel = i >= 0 ? sel.filter((g) => g.id !== id) : [...sel, { id, name: state.games.find((g) => g.id === id).name }];
+      holdGameRows();
+      const game = state.games.find((g) => g.id === id);
+      sel = i >= 0 ? sel.filter((g) => g.id !== id) : [...sel, { id, name: game.name, boxArtURL: game.boxArtURL }];
     } else {
       const j = act === 'up' ? i - 1 : i + 1;
       if (i < 0 || j < 0 || j >= sel.length) return;
       [sel[i], sel[j]] = [sel[j], sel[i]];
     }
-    post('games', { games: sel });
+    saveGames(sel);
   });
   // ---- game search: games with drops show at once, Twitch's own search follows
   let results = [];
@@ -381,9 +486,9 @@
     const box = $('suggest');
     const selected = new Set(selectedGames().map((g) => g.id));
     box.innerHTML = results.map((g, i) => {
-      const tag = selected.has(g.id) ? 'Selected' : g.hasDrops ? 'Has drops' : 'No event right now';
+      const tag = selected.has(g.id) ? 'Selected' : g.hasDrops ? 'Has drops' : g.upcoming ? 'Upcoming' : 'No known event';
       return `<button type="button" role="option" data-i="${i}" class="${i === active ? 'active' : ''}" ${selected.has(g.id) ? 'disabled' : ''}>
-        ${g.boxArtURL ? `<img src="${safeUrl(g.boxArtURL)}" alt="">` : '<img alt="">'}<span>${esc(g.name)}</span><span class="tag">${tag}</span></button>`;
+        ${g.boxArtURL ? `<img loading="lazy" src="${safeUrl(g.boxArtURL)}" alt="">` : '<img alt="">'}<span>${esc(g.name)}</span><span class="tag">${tag}</span></button>`;
     }).join('') + (note ? `<div class="note muted">${esc(note)}</div>` : '');
     box.hidden = !results.length && !note;
     $('addname').setAttribute('aria-expanded', String(!box.hidden));
@@ -399,15 +504,15 @@
 
   function addResult(game) {
     if (!game || selectedGames().some((g) => g.id === game.id)) return;
-    post('games', { games: [...selectedGames(), { id: game.id, name: game.name, boxArtURL: game.boxArtURL }] });
+    saveGames([...selectedGames(), { id: game.id, name: game.name, boxArtURL: game.boxArtURL }]);
     $('addname').value = '';
     hideSuggestions();
   }
 
   function mergeResults(more) {
     const ids = new Set(results.map((g) => g.id));
-    const withDrops = new Set(state.games.filter((g) => g.campaigns.length).map((g) => g.id));
-    for (const g of more) if (!ids.has(g.id)) results.push({ ...g, hasDrops: withDrops.has(g.id) });
+    const withDrops = new Set(state.games.filter(hasActive).map((g) => g.id));
+    for (const g of more) if (!ids.has(g.id)) results.push({ ...g, hasDrops: withDrops.has(g.id), upcoming: g.listings?.some((c) => c.upcoming) });
   }
 
   $('addname').addEventListener('input', () => {
@@ -474,9 +579,13 @@
   $('autoclaim').onchange = (e) => post('autoclaim', { enabled: e.target.checked });
 
   const events = new EventSource('/api/events');
-  events.onmessage = (e) => { state = JSON.parse(e.data); render(); };
+  events.onmessage = (e) => {
+    state = JSON.parse(e.data);
+    if (!saving && state.gamesRevision >= savedRevision) pendingGames = null;
+    render();
+  };
   events.onerror = () => { $('status').className = 'pill warn'; $('status').lastElementChild.textContent = 'Disconnected'; };
-  setInterval(() => state && renderNow(), 30000);
+  setInterval(() => state && preserveFocus(renderNow), 30000);
 </script>
 </body>
 </html>

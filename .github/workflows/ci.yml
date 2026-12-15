@@ -22,6 +22,7 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: npm test
+      - run: node test/dashboard.js
       - run: npm run smoke
 
   docker:
@@ -32,7 +33,7 @@ jobs:
       - run: docker build -t twitch-drops-farmer .
       - name: Start container and check dashboard and browser view
         run: |
-          docker run -d --name farmer --shm-size=1g -e VNC_PASSWORD=ci-test -p 8411:8411 -p 6080:6080 twitch-drops-farmer
+          docker run -d --name farmer --shm-size=1g -e VNC_PASSWORD=ci-test -e DROPS_ALERTS=false -p 8411:8411 -p 6080:6080 twitch-drops-farmer
           for i in $(seq 1 60); do
             if curl -sf localhost:8411/api/state | grep -q '"phase":"login"'; then ok=1; break; fi
             sleep 2

@@ -1,0 +1,133 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import { Catalog, parseCatalog, groupListings } from '../src/catalog.js';
+import { Store } from '../src/store.js';
+
+const start = Date.parse('2026-12-01T10:00:00Z');
+const minute = 60_000;
+const iso = (offset) => new Date(start + offset * minute).toISOString();
+const campaign = {
+  id: 'one', name: 'Festival', game: { id: '88' }, startAt: iso(-5), endAt: iso(120),
+  self: { isAccountConnected: true }, allow: { isEnabled: true },
+  timeBasedDrops: [
+    { name: 'Item', requiredMinutesWatched: 15, self: { isClaimed: true },
+      benefitEdges: [{ benefit: { name: 'Cap', imageAssetURL: 'https://other.invalid/image.png' } }] },
+    { name: 'Bonus', requiredMinutesWatched: 0, requiredSubs: 2 },
+  ],
+};
+const next = { ...campaign, id: 'two', startAt: iso(10) };
+const feed = (...rewards) => ({ games: [{ gameId: '88', gameDisplayName: 'Example', rewards }] });
+
+function setup(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'catalog-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const env = { time: start, requests: [], response: () => Response.json(feed(campaign, next)) };
+  env.create = () => new Catalog({
+    file: path.join(dir, 'dropsalerts.json'), log() {}, now: () => env.time,
+    fetchImpl: async (url, opts) => {
+      env.requests.push({ url, opts });
+      return env.response();
+    },
+  });
+  return env;
+}
+
+test('normalizes public listings, avoids untrusted images and discards account fields', () => {
+  const entries = parseCatalog(feed(null, campaign, campaign, { ...next, endAt: iso(-1) }, { ...next, game: { id: '99' } }));
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].restricted, true);
+  assert.equal(entries[0].drops[0].name, 'Cap');
+  assert.equal(entries[0].drops[0].minutes, 15);
+  assert.equal(entries[0].drops[0].image, undefined);
+  assert.equal(entries[0].drops[1].subs, 2);
+  assert.equal(entries[0].self, undefined);
+  assert.equal(entries[0].drops[0].self, undefined);
+});
+
+test('matching Twitch campaign takes precedence and public data never changes progress', () => {
+  const store = new Store();
+  store.ingest({ ...campaign, self: { isAccountConnected: false },
+    timeBasedDrops: [{ id: 'a', requiredMinutesWatched: 60, self: { currentMinutesWatched: 23 } }] });
+  const result = groupListings(parseCatalog(feed(campaign, next)), store, start);
+  assert.deepEqual(result.get('88').map((c) => c.id), ['two']);
+  assert.equal(store.campaigns.size, 1);
+  assert.equal(store.campaigns.get('one').accountConnected, false);
+  assert.equal(store.drops.get('a').current, 23);
+  assert.equal(store.drops.size, 1);
+});
+
+test('anonymous single-flight refresh, 15-minute cadence and persisted notification baseline', async (t) => {
+  const env = setup(t);
+  const c = env.create();
+  assert.deepEqual(await Promise.all([c.refresh(), c.refresh()]), [[], []]);
+  assert.equal(c.listings().length, 2);
+  const [{ url, opts }] = env.requests;
+  assert.equal(url, 'https://dropsalerts.com/api/twitch/drops');
+  assert.equal(opts.headers, undefined);
+  assert.equal(opts.redirect, 'error');
+  env.time += 14 * minute;
+  const restarted = env.create();
+  assert.equal(restarted.listings().length, 2);
+  await restarted.refresh();
+  assert.equal(env.requests.length, 1);
+  env.time += minute;
+  assert.deepEqual((await restarted.refresh()).map((c) => c.id), ['two']);
+  assert.equal(env.requests.length, 2);
+  env.time += 15 * minute;
+  assert.deepEqual(await env.create().refresh(), []);
+  env.time = start + 120 * minute;
+  assert.equal(restarted.listings().length, 0);
+});
+
+test('rate limits, bad payloads and timeouts preserve fresh cache, then expire and recover', async (t) => {
+  const env = setup(t);
+  const c = env.create();
+  await c.refresh();
+  env.time += 15 * minute;
+  env.response = () => new Response(null, { status: 429, headers: { 'Retry-After': '1800' } });
+  await c.refresh();
+  assert.equal(c.status(), 'cached');
+  env.time += 16 * minute;
+  await c.refresh();
+  assert.equal(env.requests.length, 2);
+  env.time += 14 * minute;
+  env.response = () => Response.json({ games: [] });
+  await c.refresh();
+  assert.equal(env.requests.length, 3);
+  assert.equal(env.create().listings().length, 2);
+  env.time += 15 * minute;
+  env.response = () => { throw new Error('timeout'); };
+  await c.refresh();
+  assert.equal(c.listings().length, 2);
+  env.time = start + 1441 * minute;
+  assert.equal(c.status(), 'unavailable');
+  assert.equal(c.listings().length, 0);
+  env.response = () => Response.json(feed({ ...campaign, endAt: iso(1500) }));
+  await c.refresh();
+  assert.equal(c.status(), 'ready');
+  assert.equal(c.listings().length, 1);
+});
+
+test('first load can fail without blocking the dashboard', async (t) => {
+  const env = setup(t);
+  env.response = () => new Response('invalid json');
+  const c = env.create();
+  assert.deepEqual(await c.refresh(), []);
+  assert.equal(c.status(), 'unavailable');
+  assert.equal(c.listings().length, 0);
+});
+
+test('ignores a damaged cache and keeps working when the cache directory cannot be written', async (t) => {
+  const env = setup(t);
+  const c = env.create();
+  fs.writeFileSync(c.file, '{broken');
+  const restarted = env.create();
+  assert.equal(restarted.status(), 'loading');
+  restarted.file = path.join(c.file, 'invalid');
+  await restarted.refresh();
+  assert.equal(restarted.status(), 'ready');
+  assert.equal(restarted.listings().length, 2);
+});

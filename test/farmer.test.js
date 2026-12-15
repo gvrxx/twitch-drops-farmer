@@ -499,3 +499,32 @@ test('pausing during a 10-minute probe aborts the probe without firing a false k
   assert.equal(ks.getKickstartState('g1').probedAt, undefined);
   await stop();
 });
+
+for (const reason of ['raid', 'category switch', 'player error']) {
+  test(`stops playback after ${reason} with no replacement, even if subsequently paused`, async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
+    let playing = false;
+    const { farmer, stop } = setup({
+      listing: [event], streams: [stream],
+      prepare(browser) {
+        browser.watch = async () => { playing = true; };
+        browser.stopWatching = async () => { playing = false; };
+        browser.playerHealth = async () => {
+          browser.findStreams = async () => [];
+          if (reason === 'player error') throw new Error('test player failure');
+          return reason === 'raid' ? { login: 'other' } : { login: stream.login, gameHref: '/directory/category/other', gameText: 'Other' };
+        };
+      },
+    });
+    try {
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.ok(playing);
+      await advance(t, 0.5);
+      assert.equal(playing, false);
+      farmer.setPaused(true);
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.equal(farmer.phase, 'paused');
+      assert.equal(playing, false);
+    } finally { await stop(); }
+  });
+}

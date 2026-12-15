@@ -88,7 +88,7 @@ export class Farmer {
         const offline = /ERR_NETWORK_CHANGED|ERR_INTERNET_DISCONNECTED|ERR_NAME_NOT_RESOLVED|ERR_CONNECTION_|Timeout \d+ms exceeded/.test(err.message);
         if (offline) this.log("Couldn't reach Twitch (computer asleep or connection down). Retrying in 30 seconds.", 'warn');
         else this.log(`Error: ${err.message}`, 'error');
-        this.watching = null;
+        if (this.watching || this.probing) await this.#stopWatching().catch(() => {});
         this.probing = null;
         await this.#sleep(30_000);
       }
@@ -414,7 +414,7 @@ export class Farmer {
   // Logs only when the refusal starts or stops, not on every retry.
   #noteRefusal(refused) {
     if (refused && !this.campaignsRefused) {
-      this.log("Twitch refused the full drop campaigns list (failed integrity check). Only campaigns your inventory shows as started can be farmed; new ones can't be found.", 'warn');
+      this.log("Twitch refused the full drop campaigns list (failed integrity check). Checking your inventory for confirmed progress.", 'warn');
     } else if (!refused && this.campaignsRefused) {
       this.log('Twitch is sending drop campaigns again.', 'success');
     }
@@ -465,7 +465,8 @@ export class Farmer {
         if (!d.claimed || !this.#unclaimed.has(d.id)) continue;
         const camp = this.store.campaigns.get(d.campaignId);
         this.onClaim(d, camp);
-        if (camp?.gameId && this.store.campaignDrops(camp).length > 0 && this.store.pendingDrops(camp).length === 0) {
+        const rewards = camp?.gameId ? this.store.campaignDrops(camp) : [];
+        if (rewards.length && rewards.every((drop) => drop.claimed || (drop.required != null && drop.current >= drop.required))) {
           this.kickstartState?.markCompleted(camp.gameId, Date.parse(camp.endAt));
         }
         reported++;
@@ -629,8 +630,8 @@ export class Farmer {
   }
 
   async #stopWatching() {
-    if (!this.watching) return;
-    this.log(`Stopped watching ${this.watching.displayName}.`);
+    // A redirect or a bad channel may have cleared the target while the tab still plays.
+    if (this.watching) this.log(`Stopped watching ${this.watching.displayName}.`);
     this.watching = null;
     await this.browser.stopWatching();
   }
