@@ -333,7 +333,7 @@ Optional Discord campaign alerts cover newly active listings for games already s
 
 ## Dormant mode
 
-You can leave a game selected even when it has no event. A selected game goes dormant when there's nothing to earn, and the dashboard shows the reason and the next check time:
+You can leave a game selected even when it has no event. A selected game goes dormant when there's nothing to earn, and a yellow **Dormant** or red **Not linked** badge appears beside its name. Hover over the badge, tap it or focus it with the keyboard to see the reason and next check time. A green **Farming** badge marks the game currently being watched.
 
 | Reason | What to do |
 | --- | --- |

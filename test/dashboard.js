@@ -3,7 +3,7 @@ import { chromium } from 'playwright';
 import fs from 'node:fs';
 
 const html = fs.readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
-const browser = await chromium.launch();
+const browser = await chromium.launch({ args: process.platform === 'darwin' ? ['--in-process-gpu'] : [] });
 try {
   const page = await browser.newPage();
   await page.route('**/*', (route) => route.request().isNavigationRequest()
@@ -76,7 +76,51 @@ try {
     snapshot.catalog.status = 'unavailable';
     fire();
     check(sources().includes('Twitch campaigns'), 'missing fallback status');
+    const pill = (id) => game(id).querySelector('.game-title .pill');
+    snapshot.phase = 'watching';
+    snapshot.watching = { gameId: '2', login: 'demo', displayName: 'Demo', gameName: 'Beta', since: now, videoOk: true };
+    snapshot.games[0].dormant = { reason: 'No active event', nextCheckAt: now + 60_000 };
+    fire();
+    check(pill('2')?.matches('.ok') && pill('2').textContent === 'Farming', 'missing farming pill');
+    check(pill('1')?.matches('.warn') && pill('1').textContent === 'Dormant', 'missing dormant pill');
+    check(!game('1').textContent.includes('Dormant:'), 'old dormancy line remains');
+    const tip = () => document.getElementById(pill('1').getAttribute('aria-describedby'));
+    pill('1').querySelector('.dot').click();
+    check(tip().textContent.includes('No active event') && tip().textContent.includes('Next check'), 'missing recheck details');
+    fire();
+    check(document.activeElement === pill('1') && getComputedStyle(tip()).display === 'block', 'live update interrupted status details');
+    pill('1').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    check(getComputedStyle(tip()).display === 'none', 'Escape did not dismiss next check');
+    fire();
+    check(getComputedStyle(tip()).display === 'none', 'live update reopened dismissed details');
+    check(writes.length === 2, 'opening status changed game selection or priority');
+    campaign.accountConnected = false;
+    campaign.accountLinkURL = 'https://example.com/link';
+    snapshot.games[0].dormant.reason = 'Game account not linked';
+    snapshot.watching.videoOk = false;
+    fire();
+    check(pill('1').matches('.bad') && pill('1').textContent === 'Not linked', 'missing account warning');
+    check(!game('1').querySelector('.unlinked-note') && game('1').querySelector('a')?.textContent === 'Link account', 'duplicate warning or missing link');
+    check(!pill('2').matches('.ok'), 'stalled game shown as farming');
+    snapshot.games[0].dormant = null;
+    snapshot.watching = null;
+    snapshot.phase = 'searching';
+    fire();
+    check(pill('2').textContent === 'Queued', 'inactive game still shown as farming');
+    snapshot.paused = true;
+    fire();
+    check(pill('2').textContent === 'Paused', 'paused game still queued');
+    snapshot.games[0].name = 'A game with a very long title that wraps on a phone';
+    snapshot.games[0].dormant = { reason: 'No active event', nextCheckAt: now + 60_000 };
+    fire();
   });
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.getByRole('button', { name: 'Dormant' }).click();
+  await page.getByRole('tooltip').waitFor({ state: 'visible', timeout: 2000 });
+  for (const element of await page.locator('.game-title .pill, .status-tip:visible').all()) {
+    const box = await element.boundingBox();
+    if (!box || box.x < 0 || box.x + box.width > 360) throw new Error('Status overflows mobile viewport');
+  }
   console.log('Dashboard checks passed.');
 } finally {
   await browser.close();
