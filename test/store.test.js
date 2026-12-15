@@ -214,3 +214,11 @@ test('sidebar followed streams outside Game.streams do not pollute directory str
   });
   assert.equal(store.streams.size, 0);
 });
+
+test('only inventory results count as successful reads, including empty results', () => {
+  const store = seeded();
+  store.ingest({ data: { currentUser: { inventory: null } } });
+  assert.equal(store.inventoryReads, 0);
+  store.ingest({ data: { currentUser: { inventory: { dropCampaignsInProgress: [] } } } });
+  assert.equal(store.inventoryReads, 1);
+});

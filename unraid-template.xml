@@ -55,7 +55,7 @@
           Type="Variable" Display="always" Required="false" Mask="false">Europe/London</Config>
 
   <Config Name="DropsAlerts Discovery" Target="DROPS_ALERTS" Default="true"
-          Mode="" Description="Fetch public campaigns from DropsAlerts every 15 minutes."
+          Mode="" Description="Fetch public campaigns from DropsAlerts every 5 minutes."
           Type="Variable" Display="advanced" Required="false" Mask="false">true</Config>
 
   <Config Name="Discord Campaign Alerts" Target="DISCORD_NOTIFY_CAMPAIGNS" Default="false"

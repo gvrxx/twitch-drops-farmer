@@ -4,7 +4,8 @@ Each version is published on the [Releases page](https://github.com/gvrxx/twitch
 
 ## Unreleased
 
-- Discover active and upcoming public campaigns through DropsAlerts, with local caching and optional Discord alerts for selected games. Twitch continues to supply progress and claim status.
+- Use DropsAlerts as the primary catalogue with five-minute refreshes, local caching and optional Discord alerts. Skip the Twitch campaign page while the catalogue is available.
+- Merge individual rewards by drop ID and display separate catalogue and inventory status indicators. Twitch supplies personal progress and claims.
 - Stop playback when a channel redirects, changes category or fails and there is no replacement.
 - Keep rapid game selections, keyboard focus and the saved game order across dashboard updates.
 - Show remaining minutes in the last hour and skip unfinishable campaigns in the displayed order. Distinguish missed deadlines from earned rewards.

@@ -36,6 +36,11 @@
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
   .muted { color: var(--muted); }
   .now { display: grid; gap: 12px; }
+  .sources { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; font-size: 13px; }
+  .sources span { display: inline-flex; gap: 6px; align-items: center; }
+  .sources a { color: inherit; text-underline-offset: 3px; }
+  .sources .ok { color: var(--ok); }
+  .sources .warn { color: var(--warn); }
   .now-head { display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; }
   .now-head a { font-size: 18px; font-weight: 600; color: var(--text); }
   .game { display: grid; grid-template-columns: auto 48px 1fr auto; gap: 12px; align-items: center; padding: 12px 16px; }
@@ -172,7 +177,8 @@
 
   // One line standing in for a folded drop list.
   function dropSummary(camps) {
-    const drops = camps.flatMap((c) => c.drops);
+    const drops = camps.flatMap((c) => c.drops).filter((d) => !d.publicOnly);
+    if (!drops.length) return '<div class="summary muted">Awaiting Twitch inventory</div>';
     const claimed = drops.filter((d) => d.claimed).length;
     const next = drops.filter((d) => !d.claimed && d.required).sort((a, b) => (b.current / b.required) - (a.current / a.required))[0];
     return `<div class="summary muted">${claimed} of ${drops.length} drops claimed${next ? ` · closest: ${esc(next.name)} ${next.current}/${next.required} min` : ''}</div>`;
@@ -233,10 +239,19 @@
     if (state.browserViewPort) view.href = `${location.protocol}//${location.hostname}:${state.browserViewPort}/vnc.html?autoconnect=1&resize=scale`;
   }
 
+  function publicReward(d) {
+    const requirement = [d.minutes && `${d.minutes} min`, d.subs && `${d.subs} sub${d.subs === 1 ? '' : 's'}`].filter(Boolean).join(' + ');
+    return `<div class="drop">${d.image ? `<img loading="lazy" src="${safeUrl(d.image)}" alt="">` : '<span></span>'}
+      <div>${esc(d.name)}${d.publicOnly ? ' <span class="muted">· Catalogue</span>' : ''}</div>
+      <div class="min">${requirement || 'Check Twitch'}</div></div>`;
+  }
+
   function dropRow(d) {
+    if (d.publicOnly) return publicReward(d);
+    if (!d.claimed && d.subs && !d.required) return publicReward(d);
     const pct = d.claimed ? 100 : d.required ? Math.min(100, (d.current / d.required) * 100) : 0;
-    const done = d.claimed || (d.required && d.current >= d.required);
-    const status = d.claimed ? 'claimed' : done ? 'ready' : `${d.current}/${d.required} min`;
+    const done = d.claimed || (!d.subs && d.required && d.current >= d.required);
+    const status = d.claimed ? 'claimed' : done ? 'ready' : d.required ? `${d.current}/${d.required} min${d.subs ? ` + ${d.subs} sub(s)` : ''}` : 'Pending';
     return `<div class="drop${done ? ' done' : ''}">
       ${d.image ? `<img src="${safeUrl(d.image)}" alt="">` : '<img alt="">'}
       <div>${esc(d.name)}<div class="bar"><span style="width:${pct}%"></span></div></div>
@@ -246,30 +261,48 @@
   function campaignBlock(c) {
     const notLinked = c.accountConnected === false;
     return `<div class="campaign${notLinked ? ' linked-no' : ''}">
-      <div><strong>${esc(c.name)}</strong> <span class="muted">· ${left(c.endAt)}${c.allowedChannels ? ` · ${c.allowedChannels} specific channels` : ''}</span></div>
+      <div><strong>${esc(c.name)}</strong> <span class="muted">· ${left(c.endAt)}${c.allowedChannels ? ` · ${c.allowedChannels} specific channels` : c.restricted ? ' · specific channels only' : ''}</span></div>
       ${notLinked ? `<div class="unlinked-note">Game account not linked; this campaign is skipped.${c.accountLinkURL ? ` <a href="${safeUrl(c.accountLinkURL)}" target="_blank" rel="noopener">Link account</a>` : ''}</div>` : ''}
       ${c.drops.length ? c.drops.map(dropRow).join('') : c.detailsLoaded ? '' : '<div class="muted">Drop list loads once this game is selected.</div>'}
     </div>`;
   }
 
+  function sourceStatus() {
+    const catalog = state.catalog;
+    const indicator = (label, href, detail, color) =>
+      `<span><i class="dot ${color}"></i><a href="${href}" target="_blank" rel="noopener">${label}</a> · ${detail}</span>`;
+    const sources = [];
+    if (catalog) {
+      const detail = {
+        ready: `updated ${ago(catalog.checkedAt)}`,
+        cached: `cached · ${ago(catalog.checkedAt)}`,
+        loading: 'loading',
+        unavailable: 'unavailable · retrying',
+      }[catalog.status];
+      sources.push(indicator('DropsAlerts', 'https://dropsalerts.com/', detail,
+        catalog.status === 'ready' ? 'ok' : catalog.status === 'loading' ? '' : 'warn'));
+    }
+    if (!catalog || catalog.status === 'unavailable') {
+      const detail = state.campaignsRefused ? 'unavailable' : state.lastCampaignRefresh ? `checked ${ago(state.lastCampaignRefresh)}` : 'waiting';
+      sources.push(indicator('Twitch campaigns', 'https://www.twitch.tv/drops/campaigns', detail, state.campaignsRefused ? 'warn' : ''));
+    }
+    const last = state.lastInventoryRefresh;
+    const inventory = state.inventoryError ? `unavailable${last ? ` · last sync ${ago(last)}` : ''}`
+      : state.phase === 'login' ? 'sign in' : last ? `synced ${ago(last)}` : 'waiting';
+    sources.push(indicator('Twitch inventory', 'https://www.twitch.tv/drops/inventory', inventory,
+      state.inventoryError ? 'warn' : last && state.phase !== 'login' ? 'ok' : ''));
+    if (state.user) sources.push(`<span>${esc(state.user.displayName ?? state.user.login)}</span>`);
+    return `<div class="sources muted">${sources.join('')}</div>`;
+  }
+
   function renderNow() {
     const w = state.watching;
-    const known = state.games.some((g) => g.campaigns.length);
-    const catalog = state.catalog;
-    const source = hasCatalog()
-      ? `<div class="muted">Discovery via <a href="https://dropsalerts.com/" target="_blank" rel="noopener">DropsAlerts</a> · ${catalog.status === 'cached' ? 'cached list' : 'updated'} ${ago(catalog.checkedAt)}${state.campaignsRefused ? ' · Twitch list unavailable' : ''}. Check <a href="https://www.twitch.tv/drops/campaigns" target="_blank" rel="noopener">Twitch</a> for eligibility.</div>`
-      : catalog?.status === 'unavailable' ? '<div class="alert note">DropsAlerts unavailable. Retrying automatically.</div>' : '';
-    const refused = !state.campaignsRefused || hasCatalog() ? '' : known
-      ? '<div class="alert note">Twitch campaign list unavailable. Inventory tracking continues.</div>'
-      : '<div class="alert">Twitch campaign list unavailable. No campaigns in inventory yet.</div>';
     const probingNote = state.probing
       ? `<div class="alert note">Testing <strong>${esc(state.probing.displayName)}</strong> for <strong>${esc(state.probing.gameName)}</strong> (up to 10 min) to see if drops start automatically…</div>`
       : '';
-    // The blocked status message repeats the alert, so show just the alert then.
-    const msg = source + refused + probingNote + (state.message && !(state.campaignsRefused && state.phase === 'blocked') && !state.probing ? `<div class="muted">${esc(state.message)}</div>` : '');
+    const msg = probingNote + (state.message && state.phase !== 'blocked' && !state.probing ? `<div class="muted">${esc(state.message)}</div>` : '');
     if (!w) {
-      $('now').innerHTML = `<div class="now-head"><strong>Not watching anything</strong></div>${msg}
-        <div class="muted">Campaigns checked ${ago(state.lastCampaignRefresh)} · inventory checked ${ago(state.lastInventoryRefresh)}${state.user ? ` · logged in as ${esc(state.user.displayName ?? state.user.login)}` : ''}</div>`;
+      $('now').innerHTML = `<div class="now-head"><strong>Not watching anything</strong></div>${msg}${sourceStatus()}`;
       return;
     }
     const game = state.games.find((g) => g.id === w.gameId);
@@ -281,7 +314,7 @@
         ${camps.some((c) => c.drops.length) ? foldButton('now', camps.reduce((n, c) => n + c.drops.length, 0)) : ''}
       </div>${msg}
       ${collapsed.has('now') ? dropSummary(camps) : camps.map(campaignBlock).join('')}
-      <div class="muted">Inventory checked ${ago(state.lastInventoryRefresh)}${state.user ? ` · logged in as ${esc(state.user.displayName ?? state.user.login)}` : ''}</div>`;
+      ${sourceStatus()}`;
   }
 
   const hasCatalog = () => ['ready', 'cached'].includes(state.catalog?.status);
@@ -292,11 +325,7 @@
     const when = c.upcoming ? 'Starts ' + new Date(c.start).toLocaleString() : left(new Date(c.end).toISOString());
     return `<div class="campaign"><strong>${esc(c.name)}</strong>
       <span class="muted">· DropsAlerts · ${when}${c.restricted ? ' · specific channels only' : ''}</span>
-      ${(c.drops ?? []).map((d) => {
-        const requirement = [d.minutes && `${d.minutes} min`, d.subs && `${d.subs} sub${d.subs === 1 ? '' : 's'}`].filter(Boolean).join(' + ');
-        return `<div class="drop">${d.image ? `<img loading="lazy" src="${safeUrl(d.image)}" alt="">` : '<span></span>'}
-          <div>${esc(d.name)}</div><div class="min">${requirement || 'Check Twitch'}</div></div>`;
-      }).join('')}</div>`;
+      ${(c.drops ?? []).map(publicReward).join('')}</div>`;
   }
 
   // Selected games in the order the app tries them.
@@ -354,7 +383,7 @@
           <div class="muted">${active} active campaign${active === 1 ? '' : 's'}${upcoming ? ` · ${upcoming} upcoming` : ''}</div>
           ${!on && listings.length ? `<div class="muted">${listingSummary}</div>` : ''}
           ${g.kickstart ? `<div class="kickstart"><div class="kickstart-text"><strong>Possible Drops — verify on Twitch:</strong> streamers tagged <code>DropsEnabled</code> are live. Check Campaigns; if active, watch ${esc(g.kickstart.displayName)} for ~1–2 min in your normal browser, then click <strong>Refresh now</strong>.</div><div class="kickstart-actions"><a class="button" href="https://www.twitch.tv/drops/campaigns" target="_blank" rel="noopener">Check Campaigns</a><a class="button" href="https://www.twitch.tv/${encodeURIComponent(g.kickstart.streamer)}" target="_blank" rel="noopener">Open ${esc(g.kickstart.displayName)}</a><button type="button" data-act="snooze">Snooze 7 days</button></div></div>` : ''}
-          ${g.dormant && !g.kickstart ? `<div class="dormant${g.dormant.reason === 'Game account not linked' ? ' unlinked' : ''}">Dormant: ${listings.some((c) => !c.upcoming) ? 'No confirmed progress for public listings' : esc(g.dormant.reason)} · next check ${new Date(g.dormant.nextCheckAt).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</div>` : ''}
+          ${g.dormant && !g.kickstart ? `<div class="dormant${g.dormant.reason === 'Game account not linked' ? ' unlinked' : ''}">Dormant: ${esc(g.dormant.reason)} · next check ${new Date(g.dormant.nextCheckAt).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</div>` : ''}
           ${on && count ? foldButton(g.id, count) : ''}</div>
         <div class="order">${on ? `<button data-act="up" ${idx === 0 ? 'disabled' : ''} aria-label="Higher priority">↑</button><button data-act="down" ${idx === sel.length - 1 ? 'disabled' : ''} aria-label="Lower priority">↓</button>` : ''}</div>
         ${on && (g.campaigns.length || listings.length) ? `<div class="campaigns">

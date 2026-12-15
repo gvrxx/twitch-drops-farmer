@@ -24,7 +24,7 @@ try {
       farmable: false, drops: [{ name: 'Reward', current: 10, required: 60 }] };
     const snapshot = {
       phase: 'idle', campaignsRefused: true, catalog: { status: 'ready', checkedAt: now },
-      log: [], farmOrder: 'ending', gamesRevision: 0,
+      lastInventoryRefresh: now, log: [], farmOrder: 'ending', gamesRevision: 0,
       games: [
         { id: '1', name: 'Alpha', campaigns: [campaign], listings: [] },
         { id: '2', name: 'Beta', campaigns: [{ ...campaign, farmable: true }], listings: [listing] },
@@ -64,7 +64,18 @@ try {
     check(game('2').textContent.includes('1. Beta'), 'unfinishable campaign ranked first');
     check(game('2').textContent.includes('1 upcoming') && game('2').textContent.includes('2 subs'), 'listing missing');
     check(game('2').querySelectorAll('.bar').length === 1, 'public reward shown as personal progress');
-    check(document.getElementById('now').textContent.includes('DropsAlerts'), 'missing discovery status');
+    const sources = () => document.querySelector('.sources').textContent;
+    check(sources().includes('DropsAlerts') && sources().includes('Twitch inventory'), 'missing separate sources');
+    check(!sources().includes('unavailable'), 'irrelevant refusal shown when catalogue is healthy');
+    snapshot.catalog.status = 'cached';
+    snapshot.inventoryError = true;
+    campaign.drops.push({ id: 'public', name: 'Cat', minutes: 45, publicOnly: true });
+    fire();
+    check(sources().includes('cached') && sources().includes('last sync'), 'missing cache or inventory warning');
+    check(game('1').textContent.includes('45 min') && game('1').querySelectorAll('.bar').length === 1, 'public reward given progress');
+    snapshot.catalog.status = 'unavailable';
+    fire();
+    check(sources().includes('Twitch campaigns'), 'missing fallback status');
   });
   console.log('Dashboard checks passed.');
 } finally {

@@ -3,9 +3,10 @@ import path from 'node:path';
 
 const URL = 'https://dropsalerts.com/api/twitch/drops';
 const MINUTE = 60_000;
-const INTERVAL = 15 * MINUTE;
+const INTERVAL = 5 * MINUTE;
 const MAX_AGE = 24 * 60 * MINUTE;
 const MAX_BYTES = 10 * 1024 * 1024;
+const validId = (id) => typeof id === 'string' && /^[\w-]{1,100}$/.test(id);
 const label = (s) => typeof s === 'string' ? s.trim().slice(0, 180) : '';
 const image = (s) => typeof s === 'string' && s.startsWith('https://static-cdn.jtvnw.net/') && s.length < 1024 ? s : undefined;
 const count = (n) => Number.isSafeInteger(n) && n > 0 ? n : 0;
@@ -18,17 +19,28 @@ export function parseCatalog(feed) {
   for (const g of feed.games) {
     if (typeof g?.gameId !== 'string' || !/^\d{1,20}$/.test(g.gameId) || !label(g.gameDisplayName) || !Array.isArray(g.rewards)) continue;
     for (const c of g.rewards) {
-      if (typeof c?.id !== 'string' || !/^[\w-]{1,100}$/.test(c.id) || !label(c.name) || c.game?.id !== g.gameId) continue;
+      if (!validId(c?.id) || !label(c.name) || c.game?.id !== g.gameId) continue;
       const start = Date.parse(c.startAt), end = Date.parse(c.endAt);
       if (!(start < end) || !Array.isArray(c.timeBasedDrops)) continue;
+      const seen = new Set();
       const drops = c.timeBasedDrops.flatMap((d) => {
+        if (!d || typeof d !== 'object') return [];
+        const id = validId(d.id) ? d.id : undefined;
+        if (id && seen.has(id)) return [];
+        if (id) seen.add(id);
         const benefit = d?.benefitEdges?.[0]?.benefit;
         const name = label(benefit?.name) || label(d?.name);
-        return name ? [{ name, image: image(benefit?.imageAssetURL), minutes: count(d.requiredMinutesWatched), subs: count(d.requiredSubs) }] : [];
+        return name ? [{
+          id, name, image: image(benefit?.imageAssetURL),
+          minutes: count(d.requiredMinutesWatched), subs: count(d.requiredSubs),
+          start: Date.parse(d.startAt) || start, end: Date.parse(d.endAt) || end,
+        }] : [];
       });
+      const channels = Array.isArray(c.allow?.channels) ? c.allow.channels
+        .map((ch) => label(ch?.name ?? ch?.login).toLowerCase()).filter((login) => /^[a-z0-9_]{1,50}$/.test(login)) : [];
       unique.set(c.id, {
         id: c.id, name: label(c.name), gameId: g.gameId, gameName: label(g.gameDisplayName),
-        boxArtURL: image(g.gameBoxArtURL), start, end, restricted: c.allow?.isEnabled === true, drops,
+        boxArtURL: image(g.gameBoxArtURL), start, end, restricted: c.allow?.isEnabled === true, channels, drops,
       });
     }
   }
@@ -74,7 +86,7 @@ export class Catalog {
   status() {
     const age = this.now() - this.checkedAt;
     if (!this.checkedAt) return this.unavailable ? 'unavailable' : 'loading';
-    if (age > MAX_AGE) return 'unavailable';
+    if (age > MAX_AGE || !this.listings().length) return 'unavailable';
     return this.unavailable || age > 2 * INTERVAL ? 'cached' : 'ready';
   }
 
@@ -130,12 +142,32 @@ export class Catalog {
   }
 }
 
-// Match by campaign ID. A Twitch campaign wins, including its eligibility and progress.
+// Keep the catalogue's reward order. Only an exact ID match can carry personal
+// progress. Unmatched public requirements must never appear as claimable drops.
+export function mergeDrops(listing, inventory) {
+  if (!listing) return inventory;
+  const remaining = new Map(inventory.map((drop) => [drop.id, drop]));
+  const drops = listing.drops.map((reward) => {
+    const personal = reward.id && remaining.get(reward.id);
+    if (!personal) return { ...reward, publicOnly: true };
+    remaining.delete(reward.id);
+    return {
+      ...personal,
+      name: personal.name || reward.name,
+      image: personal.image || reward.image,
+      required: personal.required ?? reward.minutes,
+      subs: personal.subs ?? reward.subs,
+    };
+  });
+  return [...drops, ...remaining.values()];
+}
+
+// A matching listing is rendered in the inventory row instead of a second row.
 export function groupListings(entries, store, now) {
   const groups = new Map();
   for (const c of entries) {
     const known = store.campaigns.get(c.id);
-    if (known && (store.isActive(known, now) || known.status === 'EXPIRED')) continue;
+    if (known?.gameId === c.gameId && (store.isActive(known, now) || ['EXPIRED', 'DISABLED'].includes(known.status))) continue;
     if (!groups.has(c.gameId)) groups.set(c.gameId, []);
     groups.get(c.gameId).push(c);
   }

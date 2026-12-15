@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { Catalog, parseCatalog, groupListings } from '../src/catalog.js';
+import { Catalog, parseCatalog, groupListings, mergeDrops } from '../src/catalog.js';
 import { Store } from '../src/store.js';
 
 const start = Date.parse('2026-12-01T10:00:00Z');
@@ -13,12 +13,12 @@ const campaign = {
   id: 'one', name: 'Festival', game: { id: '88' }, startAt: iso(-5), endAt: iso(120),
   self: { isAccountConnected: true }, allow: { isEnabled: true },
   timeBasedDrops: [
-    { name: 'Item', requiredMinutesWatched: 15, self: { isClaimed: true },
+    { id: 'a', name: 'Item', requiredMinutesWatched: 15, self: { isClaimed: true },
       benefitEdges: [{ benefit: { name: 'Cap', imageAssetURL: 'https://other.invalid/image.png' } }] },
-    { name: 'Bonus', requiredMinutesWatched: 0, requiredSubs: 2 },
+    { id: 'b', name: 'Bonus', requiredMinutesWatched: 0, requiredSubs: 2 },
   ],
 };
-const next = { ...campaign, id: 'two', startAt: iso(10) };
+const next = { ...campaign, id: 'two', startAt: iso(5) };
 const feed = (...rewards) => ({ games: [{ gameId: '88', gameDisplayName: 'Example', rewards }] });
 
 function setup(t) {
@@ -59,7 +59,7 @@ test('matching Twitch campaign takes precedence and public data never changes pr
   assert.equal(store.drops.size, 1);
 });
 
-test('anonymous single-flight refresh, 15-minute cadence and persisted notification baseline', async (t) => {
+test('anonymous single-flight refresh, 5-minute cadence and persisted notification baseline', async (t) => {
   const env = setup(t);
   const c = env.create();
   assert.deepEqual(await Promise.all([c.refresh(), c.refresh()]), [[], []]);
@@ -68,7 +68,7 @@ test('anonymous single-flight refresh, 15-minute cadence and persisted notificat
   assert.equal(url, 'https://dropsalerts.com/api/twitch/drops');
   assert.equal(opts.headers, undefined);
   assert.equal(opts.redirect, 'error');
-  env.time += 14 * minute;
+  env.time += 4 * minute;
   const restarted = env.create();
   assert.equal(restarted.listings().length, 2);
   await restarted.refresh();
@@ -76,7 +76,7 @@ test('anonymous single-flight refresh, 15-minute cadence and persisted notificat
   env.time += minute;
   assert.deepEqual((await restarted.refresh()).map((c) => c.id), ['two']);
   assert.equal(env.requests.length, 2);
-  env.time += 15 * minute;
+  env.time += 5 * minute;
   assert.deepEqual(await env.create().refresh(), []);
   env.time = start + 120 * minute;
   assert.equal(restarted.listings().length, 0);
@@ -130,4 +130,42 @@ test('ignores a damaged cache and keeps working when the cache directory cannot 
   await restarted.refresh();
   assert.equal(restarted.status(), 'ready');
   assert.equal(restarted.listings().length, 2);
+});
+
+test('merges by drop ID, preserves both sources, and ignores public progress', () => {
+  const [listing] = parseCatalog(feed(campaign));
+  const inventory = [
+    { id: 'other', name: 'Cap', claimed: true, required: 10, current: 10 },
+    { id: 'a', required: 60, current: 23, claimed: false },
+  ];
+  const merged = mergeDrops(listing, inventory);
+  assert.deepEqual(merged.map((d) => d.id), ['a', 'b', 'other']);
+  assert.equal(merged[0].name, 'Cap');
+  assert.equal(merged[0].current, 23);
+  assert.equal(merged[0].required, 60);
+  assert.equal(merged[0].claimed, false);
+  assert.equal(merged[1].subs, 2);
+  assert.equal(merged[1].publicOnly, true);
+  assert.equal(merged[1].claimed, undefined);
+  assert.equal(merged[2].claimed, true);
+  assert.equal(inventory.length, 2);
+  assert.equal(listing.drops[0].current, undefined);
+});
+
+test('partial inventory gains missing metadata and channel restrictions without adding personal rewards', () => {
+  const store = new Store();
+  const entries = parseCatalog(feed({ ...campaign, allow: { isEnabled: true, channels: [{ name: 'Good' }] } }));
+  store.setListings(entries);
+  assert.equal(store.campaigns.size, 0);
+  store.ingest({ id: 'one', timeBasedDrops: [{ id: 'a', self: { currentMinutesWatched: 7 } }] });
+  const result = store.campaigns.get('one');
+  assert.equal(result.gameId, '88');
+  assert.equal(store.drops.size, 1);
+  assert.equal(store.drops.get('a').current, 7);
+  assert.equal(store.drops.get('a').required, 15);
+  assert.equal(store.drops.get('a').claimed, false);
+  assert.equal(store.channelAllowed(result, 'other'), false);
+  assert.equal(store.channelAllowed(result, 'good'), true);
+  store.ingest({ id: 'one', __typename: 'DropCampaign', allow: { isEnabled: false } });
+  assert.equal(store.channelAllowed(store.campaigns.get('one'), 'other'), true);
 });
