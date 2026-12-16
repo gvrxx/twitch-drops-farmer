@@ -5,6 +5,8 @@ name: Release
 on:
   push:
     tags: ['v*']
+  # Recover an existing release tag if its push didn't start a build.
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -12,18 +14,31 @@ permissions:
 
 jobs:
   release:
+    if: github.event_name == 'push' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Check the tag matches package.json
         id: version
         run: |
-          version="${GITHUB_REF_NAME#v}"
+          tag="$GITHUB_REF_NAME"
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            tag="v$(node -p "require('./package.json').version")"
+            git merge-base --is-ancestor "refs/tags/$tag^{commit}" HEAD || {
+              echo "Expected an existing $tag on the main branch history"
+              exit 1
+            }
+            git checkout --detach "refs/tags/$tag"
+          fi
+          version="${tag#v}"
           pkg=$(node -p "require('./package.json').version")
-          [ "$version" = "$pkg" ] || { echo "Tag $GITHUB_REF_NAME doesn't match package.json version $pkg"; exit 1; }
+          [ "$version" = "$pkg" ] || { echo "Tag $tag doesn't match package.json version $pkg"; exit 1; }
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+          echo "image=ghcr.io/$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]' >> "$GITHUB_OUTPUT"
 
       - name: Run the tests
         run: |
@@ -57,6 +72,7 @@ jobs:
       - name: Create the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
         run: |
           # This version's section of CHANGELOG.md becomes the release notes.
           awk -v v="${{ steps.version.outputs.version }}" '
@@ -64,9 +80,8 @@ jobs:
             found' CHANGELOG.md > notes.md
           [ -s notes.md ] || { echo "No CHANGELOG.md section for ${{ steps.version.outputs.version }}"; exit 1; }
           printf '\n**Docker image:** `%s:%s`\n' "${{ steps.version.outputs.image }}" "${{ steps.version.outputs.version }}" >> notes.md
-          # Re-publishing a version (after moving its tag) updates the existing release.
-          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
-            gh release edit "$GITHUB_REF_NAME" --notes-file notes.md
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release edit "$TAG" --notes-file notes.md
           else
-            gh release create "$GITHUB_REF_NAME" --title "Drops Farmer $GITHUB_REF_NAME" --notes-file notes.md
+            gh release create "$TAG" --verify-tag --title "Drops Farmer $TAG" --notes-file notes.md
           fi
