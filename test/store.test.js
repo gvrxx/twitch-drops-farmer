@@ -222,3 +222,79 @@ test('only inventory results count as successful reads, including empty results'
   store.ingest({ data: { currentUser: { inventory: { dropCampaignsInProgress: [] } } } });
   assert.equal(store.inventoryReads, 1);
 });
+
+// The inventory's view of one drop.
+const observed = (self) => ({ id: 'd9', requiredMinutesWatched: 60, self, __typename: 'TimeBasedDrop' });
+
+test('older inventory data does not roll back live progress', () => {
+  const store = new Store();
+  store.ingest(observed({ currentMinutesWatched: 10 }));
+  store.applyProgress('d9', 25, 60);
+  store.ingest(observed({ currentMinutesWatched: 12 }));
+  assert.equal(store.drops.get('d9').current, 25);
+  // The instance id appearing for the first time is not a new instance.
+  store.ingest(observed({ currentMinutesWatched: 12, dropInstanceID: 'a' }));
+  assert.equal(store.drops.get('d9').current, 25);
+});
+
+test('a new drop instance may start again from lower progress', () => {
+  const store = new Store();
+  store.ingest(observed({ currentMinutesWatched: 60, dropInstanceID: 'a', isClaimed: true }));
+  store.ingest(observed({ currentMinutesWatched: 5, dropInstanceID: 'b', isClaimed: false }));
+  assert.equal(store.drops.get('d9').current, 5);
+  assert.equal(store.drops.get('d9').claimed, false);
+});
+
+test('a different instance with omitted counters cannot inherit an old completion', () => {
+  const store = new Store();
+  store.ingest(observed({ currentMinutesWatched: 60, dropInstanceID: 'a', isClaimed: true }));
+  store.ingest(observed({ dropInstanceID: 'b' }));
+  assert.equal(store.drops.get('d9').current, 0);
+  assert.equal(store.drops.get('d9').claimed, false);
+});
+
+test('stale claim flags do not undo confirmation on the same instance', () => {
+  const store = new Store();
+  store.ingest(observed({ dropInstanceID: 'a', isClaimed: true }));
+  store.ingest(observed({ isClaimed: false }));
+  assert.equal(store.drops.get('d9').claimed, true);
+});
+
+test('future drops, including placeholders, wait for their own window', () => {
+  const store = new Store();
+  const now = Date.now(), start = now + 90 * 60_000;
+  const startAt = new Date(start).toISOString();
+  const drops = [{ id: 'later', startAt, requiredMinutesWatched: 15 }, { id: 'unknown', startAt }];
+  const campaign = { id: 'c', game: RUST, timeBasedDrops: drops };
+  store.ingest(campaign);
+  assert.equal(store.farmableCampaigns(RUST.id, now).length, 0);
+  assert.equal(store.farmableCampaigns(RUST.id, start).length, 1);
+  store.ingest({ ...campaign, timeBasedDrops: [...drops, { id: 'now', requiredMinutesWatched: 30 }] });
+  assert.deepEqual(store.pendingDrops(store.campaigns.get('c'), now).map(d => d.id), ['now']);
+});
+
+test('matching public reward windows fill missing times but never override Twitch dates', () => {
+  const store = new Store();
+  const now = Date.now();
+  const campaign = { id: 'c', game: RUST, timeBasedDrops: [{ id: 'item', requiredMinutesWatched: 10 }] };
+  store.ingest(campaign);
+  store.setListings([{ id: 'c', gameId: RUST.id, start: now - 1000, end: now + 7200000,
+    drops: [{ id: 'item', start: now + 3600000, end: now + 5400000 }] }]);
+  assert.equal(store.farmableCampaigns(RUST.id, now).length, 0);
+  assert.equal(store.farmableCampaigns(RUST.id, now + 3600000).length, 1);
+  assert.equal(store.farmableCampaigns(RUST.id, now + 5100000).length, 0);
+  store.ingest({ ...campaign, timeBasedDrops: [{ id: 'item', startAt: new Date(now).toISOString() }] });
+  assert.equal(store.farmableCampaigns(RUST.id, now).length, 1);
+});
+
+test('a campaign without Twitch drop details waits when all listed rewards are future', () => {
+  const store = new Store();
+  const now = Date.now();
+  store.ingest({ id: 'opaque', game: RUST, __typename: 'DropCampaign' });
+  store.setListings([{ id: 'opaque', gameId: RUST.id, start: now - 1000, end: now + 7200000,
+    drops: [{ id: 'item', start: now + 3600000, end: now + 5400000, minutes: 10 }] }]);
+  assert.equal(store.farmableCampaigns(RUST.id, now).length, 0);
+  assert.equal(store.nextDropStart(RUST.id, now), now + 3600000);
+  assert.equal(store.farmableCampaigns(RUST.id, now + 3600000).length, 1);
+  assert.equal(store.drops.size, 0);
+});

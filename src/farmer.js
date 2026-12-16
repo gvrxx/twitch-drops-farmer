@@ -1,3 +1,5 @@
+import { publicWatchFrom } from './catalog.js';
+
 const MIN = 60_000;
 const HEALTH_CHECK_MS = 30_000;
 const STALL_MS = 25 * MIN; // no progress for this long on a channel -> try another
@@ -142,12 +144,23 @@ export class Farmer {
     // Nothing to plan with. Most likely Twitch refused the list; otherwise the page came back empty.
     if (this.store.campaigns.size === 0 && this.config.games.length) {
       await this.#stopWatching();
+      // No personal campaign yet. A reward can open before the next inventory poll.
+      const now = Date.now();
+      let wait = 5 * MIN;
+      if (this.#usingCatalog) {
+        const selected = new Set(this.config.games.map(g => g.id));
+        for (const c of this.catalog.listings(now)) {
+          if (!selected.has(c.gameId)) continue;
+          const from = publicWatchFrom(c, now);
+          if (from > now) wait = Math.min(wait, from - now);
+        }
+      }
       if (this.kickstarts.size > 0) {
         this.#setPhase('idle', `Drops streams are live for ${this.kickstarts.size} selected game${this.kickstarts.size === 1 ? '' : 's'} — kickstart in your normal browser, then click Refresh now.`);
-        await this.#sleep((this.#usingCatalog ? 5 : this.config.campaignRefreshMinutes) * MIN);
+        await this.#sleep(this.#usingCatalog ? wait : this.config.campaignRefreshMinutes * MIN);
       } else if (this.#usingCatalog) {
-        this.#setPhase('idle', 'No active campaigns confirmed in Twitch inventory. Checking again in 5 minutes.');
-        await this.#sleep(5 * MIN);
+        this.#setPhase('idle', 'No active campaigns confirmed in Twitch inventory. Checking again within 5 minutes.');
+        await this.#sleep(wait);
       } else if (this.campaignsRefused) {
         this.#setPhase('blocked', `Twitch is refusing to send your drop campaigns to this browser (failed integrity check), so nothing can be farmed. Trying again in ${this.config.campaignRefreshMinutes} minutes.`);
         await this.#sleep(this.config.campaignRefreshMinutes * MIN);
@@ -297,24 +310,23 @@ export class Farmer {
         this.inventoryError = false;
         this.lastInventoryRefresh = this.#inventoryAttempt;
         const named = this.#recordClaims();
-        if (clicked > named) this.log(`Claimed ${clicked} drop${clicked > 1 ? 's' : ''}.`, 'success');
+        if (clicked > named) this.log('Claim requested. Waiting for Twitch inventory confirmation.');
       }
     }
     if (this.phase === 'refreshing') this.#setPhase(this.watching ? 'watching' : 'searching');
     return { forced: force, campaignsChecked };
   }
 
-  // The public list can narrow the existing trial stream check, but only
-  // inventory confirms a start. Ignore upcoming, expired and paid-only rewards.
+  // Use the same availability rule for public trials and dormant wakeups.
+  #trialStart(c, now) {
+    const known = this.store.campaigns.get(c.id);
+    if (known && (this.store.isActive(known, now) || ['EXPIRED', 'DISABLED'].includes(known.status))) return Infinity;
+    return publicWatchFrom(c, now);
+  }
+
   #candidates(gameId, now) {
     if (!this.#usingCatalog) return null;
-    return this.catalog.listings(now).filter((c) => {
-      if (c.gameId !== gameId || c.start > now || c.end <= now) return false;
-      const known = this.store.campaigns.get(c.id);
-      if (known && (this.store.isActive(known, now) || ['EXPIRED', 'DISABLED'].includes(known.status))) return false;
-      return c.drops.some((d) => !d.subs && d.minutes > 0 && (d.start ?? c.start) <= now &&
-        Math.min(d.end ?? c.end, c.end) - now >= d.minutes * MIN);
-    });
+    return this.catalog.listings(now).filter(c => c.gameId === gameId && this.#trialStart(c, now) === now);
   }
 
   #allowed(candidates, login) {
@@ -501,10 +513,17 @@ export class Farmer {
         continue;
       }
       if (entry && !forced && now < entry.nextCheckAt) continue;
-      const starts = this.catalog?.listings(now)
-        .filter((c) => c.gameId === id && c.start > now).map((c) => c.start) ?? [];
-      const start = Math.min(this.store.nextCampaignStart(id, now) ?? Infinity, ...starts);
-      let reason = this.store.dormantReason(id, now);
+      let nextDrop = this.store.nextDropStart(id, now);
+      let start = this.store.nextCampaignStart(id, now) ?? Infinity;
+      for (const c of this.catalog?.listings(now) ?? []) {
+        if (c.gameId !== id) continue;
+        if (c.start > now) start = Math.min(start, c.start);
+        else {
+          const from = this.#trialStart(c, now);
+          if (from > now) nextDrop = Math.min(nextDrop, from);
+        }
+      }
+      let reason = nextDrop < Infinity ? 'Waiting for next drop to start' : this.store.dormantReason(id, now);
       // With the list refused, "no event" only means none is visible to us. Check
       // again at each campaign reload, so a lifted block is noticed quickly.
       const blind = this.campaignsRefused && reason === 'No active event';
@@ -512,7 +531,7 @@ export class Farmer {
       const unconfirmed = this.#candidates(id, now)?.length > 0;
       if (unconfirmed) reason = 'Awaiting Twitch inventory';
       const recheck = unconfirmed ? 5 * MIN : blind ? this.config.campaignRefreshMinutes * MIN : DORMANT_RECHECK_MS;
-      const nextCheckAt = Math.min(now + recheck, start + CAMPAIGN_START_GRACE_MS);
+      const nextCheckAt = Math.min(now + recheck, nextDrop, start + CAMPAIGN_START_GRACE_MS);
       this.dormant.set(id, { reason, nextCheckAt });
       // Rechecks that change nothing stay quiet; the dashboard shows the next check time.
       if (entry?.reason !== reason) this.log(`${this.#gameName(id)} is dormant (${reason}). Next check: ${formatTime(nextCheckAt)}.`);

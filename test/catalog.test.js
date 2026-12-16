@@ -223,3 +223,56 @@ test('partial inventory gains missing metadata and channel restrictions without 
   store.ingest({ id: 'one', __typename: 'DropCampaign', allow: { isEnabled: false } });
   assert.equal(store.channelAllowed(store.campaigns.get('one'), 'other'), true);
 });
+
+test('failed check and provider cooldown survive restart without replacing the last good feed', async t => {
+  const env = setup(t);
+  const c = env.create();
+  await c.refresh();
+  env.time += 5 * minute;
+  env.response = () => new Response(null, { status: 429, headers: { 'Retry-After': '3600' } });
+  await c.refresh();
+  const restarted = env.create();
+  assert.equal(restarted.status(), 'cached');
+  assert.equal(restarted.snapshot().checkedAt, start);
+  assert.equal(restarted.snapshot().checks[0].failed, true);
+  assert.equal(restarted.listings().length, 2);
+  env.time += 59 * minute;
+  await restarted.refresh();
+  await assert.rejects(restarted.refresh({ manual: true }), /wait/i);
+  assert.equal(env.requests.length, 2);
+  env.time += minute;
+  env.response = () => Response.json(feed(campaign, next));
+  assert.deepEqual((await restarted.refresh()).map(e => e.id), ['two']);
+  assert.equal(env.create().status(), 'ready');
+});
+
+test('a failed first manual check keeps its cooldown and history without a feed', async t => {
+  const env = setup(t);
+  env.response = () => new Response(null, { status: 503 });
+  await env.create().refresh({ manual: true });
+  const restarted = env.create();
+  assert.equal(restarted.status(), 'unavailable');
+  assert.equal(restarted.snapshot().checks[0].manual, true);
+  await assert.rejects(restarted.refresh({ manual: true }), /wait/i);
+  await restarted.refresh();
+  assert.equal(env.requests.length, 1);
+  env.time += 30_000;
+  env.response = () => Response.json(feed(campaign));
+  assert.deepEqual(await restarted.refresh({ manual: true }), []);
+  assert.equal(env.create().snapshot().checks.length, 2);
+});
+
+test('cache expiry never shortens a longer retry interval', async t => {
+  const env = setup(t);
+  const c = env.create();
+  await c.refresh();
+  env.time += 5 * minute;
+  env.response = () => new Response(null, { status: 503, headers: { 'Retry-After': iso(1600) } });
+  await c.refresh();
+  env.time = start + 1500 * minute;
+  const restarted = env.create();
+  assert.equal(restarted.listings().length, 0);
+  await restarted.refresh();
+  assert.equal(env.requests.length, 2);
+  await assert.rejects(restarted.refresh({ manual: true }), /wait/i);
+});

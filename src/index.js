@@ -10,12 +10,6 @@ import { Store } from './store.js';
 import { TwitchBrowser } from './twitch.js';
 import { createWebhook } from './webhook.js';
 
-const config = loadConfig();
-const runtime = loadRuntime(config);
-let gamesRevision = 0;
-const store = new Store();
-store.seedGames(config.games);
-const history = new History(path.join(DATA_DIR, 'history.json'));
 // Also written to activity.log, so you can see what happened while you were away or after a restart.
 const activity = new ActivityLog(path.join(DATA_DIR, 'activity.log'));
 const logLines = activity.recent(200);
@@ -30,6 +24,14 @@ function log(msg, level = 'info') {
   broadcast();
 }
 log(`App started (version ${VERSION}).`);
+
+const warn = msg => log(msg, 'warn');
+const config = loadConfig(warn);
+const runtime = loadRuntime(config);
+let gamesRevision = 0;
+const store = new Store();
+store.seedGames(config.games);
+const history = new History(path.join(DATA_DIR, 'history.json'), warn);
 
 const browser = new TwitchBrowser({
   profileDir: path.join(DATA_DIR, 'browser-profile'),
@@ -109,10 +111,11 @@ function boxArt(url) {
 
 function addGameToConfig(game) {
   if (config.games.some((g) => g.id === game.id)) return log(`${game.name} is already selected.`);
-  config.games.push(game);
+  const games = [...config.games, game];
+  saveConfig({ ...config, games });
+  config.games = games;
   gamesRevision++;
   store.seedGames([game]);
-  saveConfig(config);
   log(`Added ${game.name}.`);
 }
 
@@ -241,14 +244,14 @@ const actions = {
     farmer.addGame(name);
   },
   autoclaim(body) {
+    saveConfig({ ...config, autoClaim: !!body.enabled });
     config.autoClaim = !!body.enabled;
-    saveConfig(config);
     log(`Auto-claim ${config.autoClaim ? 'on' : 'off'}.`);
   },
   order(body) {
     if (!['ending', 'priority'].includes(body.order)) throw new Error('order must be "ending" or "priority"');
+    saveConfig({ ...config, farmOrder: body.order });
     config.farmOrder = body.order;
-    saveConfig(config);
     log(config.farmOrder === 'ending' ? 'Farming order: campaigns ending soonest first.' : 'Farming order: your game order.');
     farmer.wake();
   },

@@ -320,7 +320,9 @@ The app's browser uses its own profile, so your normal browsers, bookmarks and l
 
 **Needs linking** lists every active campaign that's skipped because your game account isn't linked. Selected games come first, in red; the button underneath shows the rest. Each row has a **Link account** button. Click **Refresh now** after linking.
 
-**History** shows the drops claimed while the app was running, newest first, and how long each game was watched. Only time when the video was actually playing counts. It's saved in `history.json` in the project folder (the data folder on Docker), so it survives restarts. Drops claimed before the app first started aren't listed. Delete the file to start over.
+**History** shows the drops claimed while the app was running, newest first, and how long each game was watched. Only time when the video was actually playing counts. It's saved in `history.json` in the project folder (the data folder on Docker), so it survives restarts. Drops claimed before the app first started aren't listed. Stop the app before removing history to start over.
+
+**Recovery** keeps the previous valid version of changed settings and history in `config.json.bak` and `history.json.bak` alongside the originals. If a file is damaged, the app tries to preserve it as `<filename>.unreadable-<timestamp>`. It keeps usable entries or, if the file cannot be parsed, tries the backup. If it cannot preserve the damaged file, it disables writes to that file for the session. Check **Activity** for warnings. Before restarting, check free space and write permissions on the data folder. These backups do not include your Twitch login or replace a separate backup of the entire data folder.
 
 **Activity** at the bottom shows what the app has been doing. Check it first if something looks wrong. It's also written to `activity.log` in the project folder (the data folder on Docker), so the last 200 lines are still there after a restart, and you can open the file to see what happened while you were away. Past 1 MB it's moved to `activity.old.log` and a new file starts.
 
@@ -334,7 +336,7 @@ The server matches campaigns by game and campaign ID, then matches individual re
 
 The **DropsAlerts** panel shows active and upcoming campaign counts across all games, the last check time and a countdown to the next check. Open **History** in this panel to see the last 12 automatic and manual checks, including failures and checks that found nothing new. The panel shows the last successful update separately when the feed is unavailable or cached.
 
-The first successful check establishes a baseline. After that, a campaign counts as new when DropsAlerts first reports it as active, including when an upcoming campaign starts. **New today** counts discoveries since midnight in your browser’s time zone. The **NEW** badge lasts 24 hours. History covers seven days of discoveries and is saved with each successful catalogue update. Discord notifications and Activity entries for new campaigns remain limited to selected games.
+The first successful check establishes a baseline. After that, a campaign counts as new when DropsAlerts first reports it as active, including when an upcoming campaign starts. **New today** counts discoveries since midnight in your browser’s time zone. The **NEW** badge lasts 24 hours. History covers seven days of discoveries. Failed checks, manual cooldowns and provider retry deadlines also survive restarts. Discord notifications and Activity entries for new campaigns remain limited to selected games.
 
 **Twitch inventory** shows when Twitch last returned inventory data. A failed check leaves the previous progress visible. While the catalogue or a usable cache is available, the app skips the full Twitch campaign page, including on manual refresh. If discovery is disabled or no usable catalogue remains, it falls back to Twitch’s campaign page.
 
@@ -350,6 +352,7 @@ You can leave a game selected even when it has no event. A selected game goes do
 | --- | --- |
 | **No active event** | Nothing. It wakes when an event starts. |
 | **All drops earned** | Nothing. It wakes when a new event starts. |
+| **Waiting for next drop to start** | The campaign is active, but the next attainable reward has its own start time. The farmer rechecks when it opens. |
 | **Not enough time left** | The remaining watch requirement exceeds the time left. The app skips the campaign. |
 | **Awaiting Twitch inventory** | A public campaign is available. The app checks Twitch for progress again in five minutes. |
 | **Can't see its campaigns** | The Twitch fallback list is unavailable. The app will retry. |
@@ -502,7 +505,7 @@ These commands don't open the dashboard, so go to http://127.0.0.1:8411 yourself
 - **Staying out of the way:** the app's browser starts minimized and never pulls itself to the front. Flags in `src/twitch.js` stop Chrome from pausing a minimized stream.
 - **Sleep:** time the computer spends asleep doesn't count against a channel, so a channel isn't wrongly skipped for "no progress" after a night's sleep.
 - **Long runs:** every 4 hours it reloads the stream, because Twitch's player can use more memory the longer it runs. Drop progress isn't lost.
-- **Claiming:** every 5 minutes it reloads your inventory and clicks any **Claim** buttons. It also reads your claimed rewards, so drops already earned aren't farmed again after a restart.
+- **Claiming:** every 5 minutes it reloads your inventory and clicks any **Claim** buttons. A click requests a claim. Activity, History and Discord report success only after Twitch confirms it. The app also reads your claimed rewards so drops already earned aren't farmed again after a restart.
 - **Dormant games:** selected games with nothing to earn are set aside and rechecked. See [Dormant mode](#dormant-mode).
 
 Your Twitch login stays in `browser-profile/` on your machine. Treat that folder like a password, and don't share it. It's excluded from Git.

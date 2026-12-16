@@ -6,3 +6,7 @@ activity.log
 activity.old.log
 dropsalerts.json
 *.json.tmp
+config.json.bak
+history.json.bak
+*.json.bak.tmp
+*.json.unreadable-*

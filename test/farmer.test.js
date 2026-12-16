@@ -618,3 +618,64 @@ test('Twitch fallback list navigation failure does not block inventory or playba
     assert.ok(farmer.lastInventoryRefresh);
   } finally { await stop(); }
 });
+
+test('a click without inventory confirmation never produces a success', async () => {
+  const claims = [];
+  const { farmer, stop, logs } = setup({
+    listing: [event], streams: [stream], onClaim: d => claims.push(d.id),
+    prepare(browser) { browser.claimAll = async () => 1; },
+  });
+  try {
+    await until(() => farmer.phase === 'watching');
+    assert.deepEqual(claims, []);
+    assert.equal(logs.some(l => l.level === 'success'), false);
+  } finally { await stop(); }
+});
+
+test('a dormant game wakes when its first attainable reward opens', async (t) => {
+  const now = Date.now();
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now });
+  const at = minutes => new Date(now + minutes * 60_000).toISOString();
+  const listing = [{ ...event, timeBasedDrops: [
+    { id: 'short', startAt: at(1), endAt: at(5), requiredMinutesWatched: 10 },
+    { id: 'later', startAt: at(90), requiredMinutesWatched: 30 },
+  ] }];
+  const { farmer, calls, stop } = setup({ listing, streams: [stream] });
+  try {
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(farmer.phase, 'dormant');
+    assert.match(farmer.dormant.get('g1').reason, /start|upcoming/i);
+    assert.equal(farmer.dormant.get('g1').nextCheckAt, now + 90 * 60_000);
+    await advance(t, 89);
+    assert.equal(calls.findStreams, 0);
+    await advance(t, 1);
+    assert.equal(farmer.watching?.gameId, 'g1');
+  } finally { await stop(); }
+});
+
+test('a public event with a later reward wakes a dormant game for a trial', async (t) => {
+  const now = Date.now();
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now });
+  const catalog = { listings: () => [{ ...publicEvent, drops: [{ minutes: 10, start: now + 60000 }] }] };
+  const { farmer, stop } = setup({ catalog, streams: [stream],
+    prepare(browser) { browser.inventory = { campaigns: [other] }; } });
+  try {
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(farmer.phase, 'dormant');
+    await advance(t, 1);
+    assert.equal(farmer.probing?.gameId, 'g1');
+  } finally { await stop(); }
+});
+
+test('an empty Twitch inventory does not postpone an imminent public reward until the next poll', async t => {
+  const now = Date.now();
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now });
+  const catalog = { listings: () => [{ ...publicEvent, drops: [{ minutes: 10, start: now + 60000 }] }] };
+  const { farmer, stop } = setup({ catalog, streams: [stream] });
+  try {
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(farmer.probing, null);
+    await advance(t, 1);
+    assert.equal(farmer.probing?.gameId, 'g1');
+  } finally { await stop(); }
+});

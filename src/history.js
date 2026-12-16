@@ -1,4 +1,4 @@
-import fs from 'node:fs';
+import { SavedFile, isRecord } from './files.js';
 
 const MAX_CLAIMS = 500;
 const SAVE_EVERY_MS = 5 * 60_000;
@@ -14,17 +14,35 @@ export class History {
   since = Date.now();
   #lastSave = 0;
 
-  constructor(file) {
-    this.file = file;
-    try {
-      const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
-      if (Array.isArray(saved.claims)) this.claims = saved.claims.slice(0, MAX_CLAIMS);
-      if (saved.watch && typeof saved.watch === 'object') this.watch = saved.watch;
-      if (saved.kickstarts && typeof saved.kickstarts === 'object') this.kickstarts = saved.kickstarts;
-      if (Number.isFinite(saved.since)) this.since = saved.since;
-    } catch {
-      // No history yet, or an unreadable file: start fresh.
-    }
+  constructor(file, warn) {
+    this.storage = new SavedFile(file, warn);
+    const saved = this.storage.load(data => {
+      let damaged = false;
+      if (Object.hasOwn(data, 'claims')) {
+        const claims = Array.isArray(data.claims) ? data.claims.filter(isRecord) : [];
+        damaged = !Array.isArray(data.claims) || claims.length !== data.claims.length;
+        data.claims = claims;
+      }
+      for (const key of ['watch', 'kickstarts']) {
+        if (!Object.hasOwn(data, key)) continue;
+        if (!isRecord(data[key])) {
+          damaged = true;
+          delete data[key];
+          continue;
+        }
+        for (const [id, entry] of Object.entries(data[key])) {
+          if (!isRecord(entry) || (key === 'watch' && !Number.isFinite(entry.minutes))) {
+            damaged = true;
+            delete data[key][id];
+          }
+        }
+      }
+      return damaged;
+    });
+    this.claims = (saved.claims ?? []).slice(0, MAX_CLAIMS);
+    this.watch = saved.watch ?? {};
+    this.kickstarts = saved.kickstarts ?? {};
+    if (Number.isFinite(saved.since)) this.since = saved.since;
   }
 
   getKickstartState(gameId) {
@@ -81,11 +99,9 @@ export class History {
   save() {
     this.#lastSave = Date.now();
     try {
-      const tmp = `${this.file}.tmp`;
-      fs.writeFileSync(tmp, JSON.stringify({ since: this.since, claims: this.claims, watch: this.watch, kickstarts: this.kickstarts }, null, 2));
-      fs.renameSync(tmp, this.file);
+      this.storage.save({ since: this.since, claims: this.claims, watch: this.watch, kickstarts: this.kickstarts });
     } catch {
-      // A failed write loses at most a few minutes of watch time; keep farming.
+      // The storage warning is visible in Activity. Keep farming with in-memory data.
     }
   }
 
