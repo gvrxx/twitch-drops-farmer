@@ -139,13 +139,57 @@ try {
     filter('All');
     snapshot.games[1].campaigns[0].drops = [...campaign.drops];
     const sources = () => document.querySelector('.sources').textContent;
-    check(sources().includes('DropsAlerts') && sources().includes('Twitch inventory'), 'missing separate sources');
+    const panel = document.getElementById('discovery');
+    const status = document.getElementById('catalogStatus');
+    check(panel.textContent.includes('DropsAlerts') && sources().includes('Twitch inventory'), 'missing separate sources');
     check(!sources().includes('unavailable'), 'irrelevant refusal shown when catalogue is healthy');
+    snapshot.games[0].campaigns[0].id = 'fresh';
+    const checkedAt = Date.now();
+    Object.assign(snapshot.catalog, {
+      active: 3, upcoming: 2, checkedAt, nextCheck: checkedAt + 300000, serverTime: checkedAt,
+      checks: [{ at: checkedAt, manual: false, added: 1 }],
+      discoveries: [
+        { id: 'fresh', at: checkedAt, gameName: 'Alpha', name: '<img src=x>' },
+        { id: 'old', at: checkedAt - 26 * 3600000, gameName: 'Beta', name: 'Festival' },
+      ],
+    });
+    snapshot.games[1].campaigns[0].id = 'old';
+    fire();
+    check(status.textContent === 'Connected' && stat('activeCount') === '3' && stat('upcomingCount') === '2', 'missing discovery totals');
+    check(stat('newToday') === '1 new today' && stat('nextCheck') === 'in 05:00', 'wrong discovery times');
+    check(game('1').querySelector('.new-campaign') && !game('2').querySelector('.new-campaign'), 'wrong campaign age for NEW');
+    const history = document.getElementById('discoveryHistory');
+    const toggle = document.getElementById('toggleDiscovery');
+    toggle.click();
+    fire();
+    check(!history.hidden && !history.querySelector('img') && stat('discoveries').includes('<img src=x>'), 'history escaped incorrectly or collapsed');
+    check(stat('checks').includes('Auto') && stat('checks').includes('+1 new'), 'missing automatic check');
+    const originalFetch = window.fetch;
+    let request;
+    window.fetch = async (url, opts) => {
+      request = [url, opts.method];
+      return { ok: true, json: async () => ({ ok: true, added: 0, catalog: { ...snapshot.catalog, manualAt: checkedAt + 30000 } }) };
+    };
+    const refresh = document.getElementById('refreshCatalog');
+    refresh.click();
+    check(refresh.disabled, 'can overlap manual checks');
+    await tick(0);
+    check(refresh.disabled && request.join() === '/api/refreshcatalog,POST' && stat('catalogFeedback').includes('No new campaigns'), 'wrong manual refresh action');
+    window.fetch = originalFetch;
     snapshot.catalog.status = 'cached';
+    snapshot.catalog.manualAt = checkedAt + 60_000;
+    snapshot.catalog.checks.unshift({ at: checkedAt, manual: true, failed: true });
     snapshot.inventoryError = true;
     campaign.drops.push({ id: 'public', name: 'Cat', minutes: 45, publicOnly: true });
     fire();
-    check(sources().includes('cached') && sources().includes('last sync'), 'missing cache or inventory warning');
+    check(status.textContent === 'Cached' && sources().includes('last sync'), 'missing cache or inventory warning');
+    check(refresh.disabled && stat('checks').includes('Manual') && stat('checks').includes('Failed'), 'missing retry delay or failed check');
+    toggle.click();
+    const catalog = snapshot.catalog;
+    snapshot.catalog = null;
+    fire();
+    check(panel.hidden && !game('1').querySelector('.new-campaign'), 'disabled discovery still visible');
+    snapshot.catalog = catalog;
     check(game('1').textContent.includes('45 min') && game('1').querySelectorAll('.bar').length === 1, 'public reward given progress');
     snapshot.catalog.status = 'unavailable';
     fire();

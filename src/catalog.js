@@ -5,6 +5,8 @@ const URL = 'https://dropsalerts.com/api/twitch/drops';
 const MINUTE = 60_000;
 const INTERVAL = 5 * MINUTE;
 const MAX_AGE = 24 * 60 * MINUTE;
+const HISTORY_AGE = 7 * MAX_AGE;
+const MANUAL_DELAY = 30_000;
 const MAX_BYTES = 10 * 1024 * 1024;
 const validId = (id) => typeof id === 'string' && /^[\w-]{1,100}$/.test(id);
 const label = (s) => typeof s === 'string' ? s.trim().slice(0, 180) : '';
@@ -67,11 +69,23 @@ export class Catalog {
   unavailable = false;
   #seen = new Map();
   #busy = false;
+  #discoveries = [];
+  #checks = [];
+  #manualAt = 0;
 
   constructor({ file, log, fetchImpl = fetch, now = Date.now }) {
     Object.assign(this, { file, log, fetchImpl, now });
     try {
       const cache = JSON.parse(fs.readFileSync(file, 'utf8'));
+      if (Array.isArray(cache.discoveries)) {
+        this.#discoveries = cache.discoveries.filter((c) => validId(c?.id) && label(c.name)
+          && label(c.gameName) && Number.isFinite(c.at) && c.at <= now() && now() - c.at < HISTORY_AGE);
+      }
+      if (Array.isArray(cache.checks)) {
+        this.#checks = cache.checks.filter((c) => Number.isFinite(c?.at) && c.at <= now()).slice(0, 12);
+        const last = this.#checks[0];
+        if (last?.manual) this.#manualAt = last.at + MANUAL_DELAY;
+      }
       if (!Number.isFinite(cache.checkedAt) || cache.checkedAt > now() || now() - cache.checkedAt > MAX_AGE) return;
       const entries = parseCatalog(cache.feed);
       this.#seen = new Map(cache.seen);
@@ -95,20 +109,41 @@ export class Catalog {
     return this.entries.filter((c) => c.end > now);
   }
 
-  // Fetch one anonymous, global feed. No Twitch session, game list or user ID leaves the app.
-  async refresh() {
+  snapshot() {
     const now = this.now();
-    if (this.#busy || now < this.nextCheck) return [];
+    const entries = this.listings(now);
+    const active = entries.filter((c) => c.start <= now).length;
+    return {
+      status: this.status(), checkedAt: this.checkedAt, nextCheck: this.nextCheck, serverTime: now,
+      manualAt: this.#manualAt, checking: this.#busy, active, upcoming: entries.length - active,
+      discoveries: this.#discoveries.filter((c) => now - c.at < HISTORY_AGE), checks: this.#checks,
+    };
+  }
+
+  // Fetch one anonymous, global feed. No Twitch session, game list or user ID leaves the app.
+  async refresh({ manual = false } = {}) {
+    const now = this.now();
+    if (manual && this.#busy) throw new Error('A DropsAlerts check is already in progress.');
+    if (manual && now < this.#manualAt) throw new Error('Please wait before refreshing DropsAlerts again.');
+    if (this.#busy || (!manual && now < this.nextCheck)) return [];
     this.#busy = true;
     this.nextCheck = now + INTERVAL;
+    if (manual) this.#manualAt = now + MANUAL_DELAY;
+    const record = (result) => {
+      this.#checks = [{ at: now, manual, ...result }, ...this.#checks].slice(0, 12);
+    };
     try {
       const response = await this.fetchImpl(URL, { redirect: 'error', signal: AbortSignal.timeout(12_000) });
       if (!response.ok) {
         const retry = response.headers.get('retry-after');
         if (retry) {
           const until = /^\d+$/.test(retry) ? now + Number(retry) * 1000 : Date.parse(retry);
-          if (Number.isFinite(until)) this.nextCheck = Math.max(this.nextCheck, until);
+          if (Number.isFinite(until)) {
+            this.nextCheck = Math.max(this.nextCheck, until);
+            this.#manualAt = Math.max(this.#manualAt, until);
+          }
         }
+        if (response.status === 429) this.#manualAt = Math.max(this.#manualAt, this.nextCheck);
         throw new Error('HTTP ' + response.status);
       }
       const feed = await readFeed(response);
@@ -118,6 +153,11 @@ export class Catalog {
       const active = entries.filter((c) => c.start <= now && now < c.end);
       // The first successful scan is a baseline. Remember IDs through temporary omissions.
       const added = this.checkedAt && now - this.checkedAt <= MAX_AGE ? active.filter((c) => !this.#seen.has(c.id)) : [];
+      this.#discoveries = [
+        ...added.map(({ id, gameName, name }) => ({ id, gameName, name, at: now })),
+        ...this.#discoveries.filter((c) => now - c.at < HISTORY_AGE),
+      ];
+      record({ added: added.length });
       for (const [id, end] of this.#seen) if (end <= now) this.#seen.delete(id);
       for (const c of active) this.#seen.set(c.id, c.end);
       if (!this.checkedAt || this.unavailable) this.log(`DropsAlerts loaded ${active.length} active campaigns.`);
@@ -126,13 +166,16 @@ export class Catalog {
       this.unavailable = false;
       try {
         fs.mkdirSync(path.dirname(this.file), { recursive: true });
-        fs.writeFileSync(this.file + '.tmp', JSON.stringify({ checkedAt: now, feed, seen: [...this.#seen] }));
+        fs.writeFileSync(this.file + '.tmp', JSON.stringify({
+          checkedAt: now, feed, seen: [...this.#seen], discoveries: this.#discoveries, checks: this.#checks,
+        }));
         fs.renameSync(this.file + '.tmp', this.file);
       } catch {
         this.log('Could not save DropsAlerts cache. Using the in-memory list.', 'warn');
       }
       return added;
     } catch (err) {
+      record({ failed: true });
       if (!this.unavailable) this.log(`DropsAlerts unavailable (${err.message}). Twitch inventory checks continue.`, 'warn');
       this.unavailable = true;
       return [];

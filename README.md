@@ -308,6 +308,7 @@ The app's browser uses its own profile, so your normal browsers, bookmarks and l
 | **Search box** | Finds any Twitch game as you type, including games with no event, and adds the one you pick. Results show whether a game has drops right now. |
 | **Game and stream cards** | Click a selected game or the current stream to expand or collapse its drops. You can also focus the chevron and press Enter or Space. The browser remembers which lists you collapsed. |
 | **Refresh now** | Rechecks Twitch inventory and the current selections. The public catalogue stays on its five-minute schedule. |
+| **Refresh DropsAlerts** | Checks the public catalogue now and schedules the next automatic check five minutes later. Repeat clicks have a 30-second cooldown. The server honors longer retry delays from DropsAlerts. |
 | **Pause / Resume** | Stops or restarts watching. The app stays open. |
 | **Auto-claim** | Turns automatic claiming on or off. |
 | **Browser view** | Docker only. Opens the virtual screen, where you sign in and can watch the stream. |
@@ -331,7 +332,11 @@ Every five minutes the server requests the same public [DropsAlerts feed](https:
 
 The server matches campaigns by game and campaign ID, then matches individual rewards by drop ID. It keeps entries that appear in only one source. A reward marked **Catalogue** shows public requirements while personal progress is unknown. Twitch supplies watched minutes, account links and claims. Check [Twitch campaigns](https://www.twitch.tv/drops/campaigns) and [inventory](https://www.twitch.tv/drops/inventory) if a listing stays unconfirmed.
 
-The **DropsAlerts** indicator shows the last catalogue update or cache age. **Twitch inventory** shows when Twitch last returned inventory data. A failed check leaves the previous progress visible. While the catalogue or a usable cache is available, the app skips the full Twitch campaign page, including on manual refresh. If discovery is disabled or no usable catalogue remains, it falls back to Twitch’s campaign page.
+The **DropsAlerts** panel shows active and upcoming campaign counts across all games, the last check time and a countdown to the next check. Open **History** in this panel to see the last 12 automatic and manual checks, including failures and checks that found nothing new. The panel shows the last successful update separately when the feed is unavailable or cached.
+
+The first successful check establishes a baseline. After that, a campaign counts as new when DropsAlerts first reports it as active, including when an upcoming campaign starts. **New today** counts discoveries since midnight in your browser’s time zone. The **NEW** badge lasts 24 hours. History covers seven days of discoveries and is saved with each successful catalogue update. Discord notifications and Activity entries for new campaigns remain limited to selected games.
+
+**Twitch inventory** shows when Twitch last returned inventory data. A failed check leaves the previous progress visible. While the catalogue or a usable cache is available, the app skips the full Twitch campaign page, including on manual refresh. If discovery is disabled or no usable catalogue remains, it falls back to Twitch’s campaign page.
 
 On Unraid, the cache lives in `/data/dropsalerts.json` in the existing appdata volume. It survives container restarts. During an outage, the dashboard marks the list as cached, hides expired campaigns and drops the public list after 24 hours. Twitch checks continue independently. The app respects the provider’s retry interval.
 

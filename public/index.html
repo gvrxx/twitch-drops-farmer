@@ -89,6 +89,50 @@
   .sources a { color: inherit; text-underline-offset: 3px; }
   .sources .ok { color: var(--ok); }
   .sources .warn { color: var(--warn); }
+  #discovery { margin-bottom: 14px; padding: 14px 16px; }
+  .discovery-head, .discovery-title, .discovery-times, .discovery-actions, .discovery-actions button {
+    display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+  .discovery-head { justify-content: space-between; gap: 12px; }
+  .discovery-title { gap: 6px 10px; }
+  .discovery-title a { font-weight: 650; color: var(--text); text-decoration: none; font-size: 15px; }
+  .discovery-title a:hover { text-decoration: underline; }
+  #discovery svg { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 1.8;
+    stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  #discovery .radar { width: 20px; height: 20px; color: var(--accent); }
+  .catalog-counts { font-size: 13px; display: flex; gap: 10px; padding-left: 12px; border-left: 1px solid var(--line); }
+  .catalog-counts b { color: var(--text); font-weight: 650; }
+  #newToday { color: var(--accent); font-weight: 600; }
+  .discovery-times { margin-top: 6px; gap: 4px 14px; font-size: 13px; font-variant-numeric: tabular-nums; }
+  #nextCheck { color: var(--text); font-weight: 550; }
+  .discovery-actions button { font-size: 13px; font-weight: 550; padding: 7px 11px; }
+  #refreshCatalog { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
+  #refreshCatalog:enabled:hover { border-color: var(--accent); }
+  #refreshCatalog:disabled { opacity: .7; cursor: default; }
+  #catalogFeedback:not(:empty) { margin-top: 8px; font-size: 13px; }
+  #discoveryHistory:not([hidden]) { display: grid; grid-template-columns: 1.45fr 1fr; gap: 16px;
+    margin-top: 14px; border-top: 1px solid var(--line); }
+  #discoveryHistory h2 { margin: 14px 0 6px; font-size: 12px; }
+  .discovery-list { max-height: 214px; overflow: auto; font-size: 13px; }
+  .discovery-list > div { display: flex; align-items: center; justify-content: space-between;
+    gap: 8px; padding: 7px 0; overflow-wrap: anywhere; }
+  .discovery-list > div + div { border-top: 1px solid var(--line); }
+  .discovery-list time { white-space: nowrap; font-size: 12px; font-variant-numeric: tabular-nums; }
+  .check-result { margin-left: auto; color: var(--ok); }
+  .check-result.failed { color: var(--warn); }
+  .new-campaign { display: inline-block; vertical-align: middle; font-weight: 700; font-size: 10px;
+    background: var(--accent-soft); color: var(--accent); padding: 2px 6px; letter-spacing: .05em; border-radius: 5px; }
+  @media (max-width: 880px) {
+    .discovery-actions { width: 100%; }
+    .discovery-actions button { flex: 1; justify-content: center; }
+  }
+  @media (max-width: 600px) {
+    #discovery { padding: 12px; }
+    .catalog-counts { width: 100%; padding: 0; border: 0; }
+    .discovery-times { font-size: 12px; gap: 4px 9px; }
+    .discovery-actions button { padding: 7px 5px; gap: 6px; font-size: 12px; }
+    #discoveryHistory:not([hidden]) { grid-template-columns: 1fr; gap: 0; }
+    .discovery-list { max-height: 160px; }
+  }
   .now-head { display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; }
   .now-head a { font-size: 18px; font-weight: 600; color: var(--text); }
   .games-toolbar { display: flex; flex-wrap: wrap; gap: 10px 18px; margin: 24px 0 16px; }
@@ -268,6 +312,42 @@
       <dt><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 9 4-5h10l4 5-9 12L3 9Zm0 0h18m-9 12L8 9l4-5 4 5-4 12"/></svg><span>Rewards left</span></dt><dd id="remaining">—</dd>
     </div>
   </dl>
+  <section class="card" id="discovery" aria-label="Campaign discovery" hidden>
+    <div class="discovery-head">
+      <div>
+        <div class="discovery-title">
+          <svg class="radar" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12 20 4M21.3 8.3A10 10 0 1 1 15.7 2.7M17.9 11a6 6 0 1 1-5-5"/><circle cx="12" cy="12" r="1.5"/></svg>
+          <a href="https://dropsalerts.com/" target="_blank" rel="noopener">DropsAlerts</a>
+          <span id="catalogStatus" class="pill"></span>
+          <div class="catalog-counts muted" title="DropsAlerts campaigns across all games">
+            <span><b id="activeCount">—</b> active</span>
+            <span><b id="upcomingCount">—</b> upcoming</span>
+            <span id="newToday" title="Newly active campaigns across all games since local midnight"></span>
+          </div>
+        </div>
+        <div class="discovery-times muted">
+          <span>Last checked <time id="lastCheck"></time></span>
+          <span>Next check <span id="nextCheck"></span></span>
+          <span id="lastSuccess" hidden></span>
+        </div>
+      </div>
+      <div class="discovery-actions">
+        <button id="toggleDiscovery" aria-controls="discoveryHistory" aria-expanded="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v6h6M3 10a9 9 0 1 1 2 8M12 7v5l3 2"/></svg>
+          History <span class="chevron"></span>
+        </button>
+        <button id="refreshCatalog" aria-label="Refresh DropsAlerts">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 4v6h-6M3 20v-6h6M21 10A9 9 0 0 0 5 6M3 14a9 9 0 0 0 16 4"/></svg>
+          <span>Refresh DropsAlerts</span>
+        </button>
+      </div>
+    </div>
+    <div id="catalogFeedback" role="status" class="muted"></div>
+    <div id="discoveryHistory" hidden>
+      <div><h2>New campaigns · 7 days</h2><div class="discovery-list" id="discoveries"></div></div>
+      <div><h2>Recent checks</h2><div class="discovery-list" id="checks"></div></div>
+    </div>
+  </section>
   <section class="card now" id="now"></section>
 
   <div class="games-toolbar">
@@ -469,27 +549,110 @@
     const link = notLinked && c.accountLinkURL
       ? ` <a href="${safeUrl(c.accountLinkURL)}" target="_blank" rel="noopener">Link account</a>` : '';
     return `<div class="campaign${notLinked ? ' linked-no' : ''}">
-      <div><strong>${esc(c.name)}</strong> <span class="muted">· ${deadline(c.endAt)}${c.allowedChannels ? ` · ${c.allowedChannels} specific channels` : c.restricted ? ' · specific channels only' : ''}</span></div>
+      <div><strong>${campaignName(c)}</strong> <span class="muted">· ${deadline(c.endAt)}${c.allowedChannels ? ` · ${c.allowedChannels} specific channels` : c.restricted ? ' · specific channels only' : ''}</span></div>
       ${notLinked && !linkWarningShown ? `<div class="unlinked-note">Game account not linked. This campaign is skipped.${link}</div>` : link}
       ${c.drops.length ? c.drops.map(dropRow).join('') : c.detailsLoaded ? '' : '<div class="muted">Drop list loads once this game is selected.</div>'}
     </div>`;
   }
+
+  let serverOffset = 0;
+  let manualPending = false;
+  let feedbackTimer;
+  let recentIds = new Set();
+  const badge = '<span class="new-campaign" title="Discovered in the last 24 hours">NEW</span>';
+  const campaignName = (c) => esc(c.name) + (recentIds.has(c.id) ? ' ' + badge : '');
+  const clockTime = (at) => new Date(at).toLocaleTimeString([], { hourCycle: 'h23' });
+  function checkTime(at, seconds = true) {
+    if (!at) return '—';
+    const date = new Date(at);
+    const prefix = date.toDateString() === new Date().toDateString() ? '' :
+      date.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ' · ';
+    return prefix + (seconds ? clockTime(at) : clockTime(at).slice(0, 5));
+  }
+
+  function tickDiscovery() {
+    const c = state?.catalog;
+    if (!c) return;
+    const now = Date.now() + serverOffset;
+    const busy = manualPending || c.checking;
+    const wait = Math.max(0, Math.ceil(((c.manualAt || 0) - now) / 1000));
+    const left = Math.max(0, Math.ceil(((c.nextCheck || 0) - now) / 1000));
+    const pad = (n) => String(n).padStart(2, '0');
+    const countdown = (n) => `${pad(Math.floor(n / 60))}:${pad(n % 60)}`;
+    $('nextCheck').textContent = busy ? 'in progress…' : left ? 'in ' + countdown(left) : 'due now';
+    $('refreshCatalog').disabled = !!(busy || wait);
+    const text = busy ? 'Checking…' : wait ? 'Retry in ' + countdown(wait) : 'Refresh DropsAlerts';
+    const label = $('refreshCatalog').lastElementChild;
+    if (label.textContent !== text) label.textContent = text;
+  }
+  setInterval(tickDiscovery, 1000);
+
+  function renderDiscovery() {
+    const c = state.catalog;
+    $('discovery').hidden = !c;
+    const events = c?.discoveries ?? [];
+    recentIds = new Set(events.filter((e) => Date.now() + serverOffset - e.at < day).map((e) => e.id));
+    if (!c) return;
+    const [label, tone] = {
+      ready: ['Connected', 'ok'], cached: ['Cached', 'warn'],
+      loading: ['Loading', ''], unavailable: ['Unavailable', 'warn'],
+    }[c.status];
+    $('catalogStatus').className = 'pill ' + tone;
+    $('catalogStatus').innerHTML = '<span class="dot"></span>' + label;
+    $('activeCount').textContent = hasCatalog() ? c.active ?? '—' : '—';
+    $('upcomingCount').textContent = hasCatalog() ? c.upcoming ?? '—' : '—';
+    const midnight = new Date().setHours(0, 0, 0, 0);
+    $('newToday').textContent = events.filter((e) => e.at >= midnight).length + ' new today';
+    const checks = c.checks ?? [];
+    $('lastCheck').textContent = checkTime(checks[0]?.at || c.checkedAt);
+    $('lastSuccess').hidden = !['cached', 'unavailable'].includes(c.status);
+    $('lastSuccess').textContent = c.checkedAt ? 'Last success ' + checkTime(c.checkedAt) : 'No successful check yet';
+    tickDiscovery();
+    if ($('discoveryHistory').hidden) return;
+    $('discoveries').innerHTML = events.map((e) =>
+      `<div><span><strong>${esc(e.gameName)}</strong><br><span class="muted">${esc(e.name)}</span></span>
+        <time class="muted">${esc(checkTime(e.at, false))}</time></div>`).join('')
+      || '<div class="muted">Newly active campaigns will appear here after the first check.</div>';
+    $('checks').innerHTML = checks.map((r) =>
+      `<div><time>${esc(checkTime(r.at))}</time><span class="muted">${r.manual ? 'Manual' : 'Auto'}</span>
+        <span class="check-result${r.failed ? ' failed' : ''}">${r.failed ? 'Failed' : r.added ? '+' + esc(r.added) + ' new' : 'No new campaigns'}</span></div>`).join('')
+      || '<div class="muted">Waiting for the next check.</div>';
+  }
+  $('toggleDiscovery').onclick = () => {
+    const history = $('discoveryHistory');
+    history.hidden = !history.hidden;
+    $('toggleDiscovery').setAttribute('aria-expanded', !history.hidden);
+    renderDiscovery();
+  };
+  $('refreshCatalog').onclick = async () => {
+    const feedback = $('catalogFeedback');
+    clearTimeout(feedbackTimer);
+    feedback.textContent = '';
+    manualPending = true;
+    tickDiscovery();
+    try {
+      const result = await post('refreshcatalog');
+      if (!result.ok) return;
+      // Apply the cooldown immediately, even before the next event reaches this tab.
+      state.catalog = result.catalog;
+      serverOffset = result.catalog.serverTime - Date.now();
+      renderDiscovery();
+      feedback.textContent = result.catalog.checks[0].failed ? 'Check failed. DropsAlerts will retry automatically.'
+        : result.added ? `Found ${result.added} new campaign${result.added === 1 ? '' : 's'}.` : 'Checked successfully. No new campaigns.';
+    } catch {
+      feedback.textContent = 'Could not reach the dashboard server.';
+    } finally {
+      manualPending = false;
+      tickDiscovery();
+      feedbackTimer = setTimeout(() => { feedback.textContent = ''; }, 6000);
+    }
+  };
 
   function sourceStatus() {
     const catalog = state.catalog;
     const indicator = (label, href, detail, color) =>
       `<span><i class="dot ${color}"></i><a href="${href}" target="_blank" rel="noopener">${label}</a> · ${detail}</span>`;
     const sources = [];
-    if (catalog) {
-      const detail = {
-        ready: `updated ${ago(catalog.checkedAt)}`,
-        cached: `cached · ${ago(catalog.checkedAt)}`,
-        loading: 'loading',
-        unavailable: 'unavailable · retrying',
-      }[catalog.status];
-      sources.push(indicator('DropsAlerts', 'https://dropsalerts.com/', detail,
-        catalog.status === 'ready' ? 'ok' : catalog.status === 'loading' ? '' : 'warn'));
-    }
     if (!catalog || catalog.status === 'unavailable') {
       const detail = state.campaignsRefused ? 'unavailable' : state.lastCampaignRefresh ? `checked ${ago(state.lastCampaignRefresh)}` : 'waiting';
       sources.push(indicator('Twitch campaigns', 'https://www.twitch.tv/drops/campaigns', detail, state.campaignsRefused ? 'warn' : ''));
@@ -566,7 +729,7 @@
 
   function publicListing(c) {
     const when = c.upcoming ? 'Starts ' + new Date(c.start).toLocaleString() : deadline(c.end);
-    return `<div class="campaign"><strong>${esc(c.name)}</strong>
+    return `<div class="campaign"><strong>${campaignName(c)}</strong>
       <span class="muted">· DropsAlerts · ${when}${c.restricted ? ' · specific channels only' : ''}</span>
       ${(c.drops ?? []).map(publicReward).join('')}</div>`;
   }
@@ -645,13 +808,14 @@
       const linkWarningShown = g.dormant?.reason === 'Game account not linked'
         && !g.kickstart && g.campaigns.every((c) => c.accountConnected === false);
       const count = [...g.campaigns, ...listings].reduce((n, c) => n + (c.drops?.length ?? 0), 0);
-      const listingSummary = listings.map((c) => c.upcoming ? `${esc(c.name)} starts ${new Date(c.start).toLocaleDateString()}` : `${esc(c.name)} · ${deadline(c.end)}`).join(' · ');
+      const listingSummary = listings.map((c) => c.upcoming ? `${campaignName(c)} starts ${new Date(c.start).toLocaleDateString()}` : `${campaignName(c)} · ${deadline(c.end)}`).join(' · ');
       const expandable = on && count > 0;
       const folded = expandable && collapsed.has(g.id);
+      const newInventory = (!on || folded) && g.campaigns.some((c) => recentIds.has(c.id));
       return `<div class="game${on ? ' card' : ''}${expandable ? ' expandable' : ''}" data-id="${esc(g.id)}">
         <input type="checkbox" ${on ? 'checked' : ''} data-act="toggle" aria-label="Farm ${esc(g.name)}">
         ${gamePoster(g.boxArtURL, on ? '(max-width: 560px) 60px, 76px' : '60px')}
-        <div class="game-info"><div class="game-title"><span class="name">${on ? `${rank + 1}. ` : ''}${esc(g.name)}</span>${on ? gameStatus(g, i) : ''}</div>
+        <div class="game-info"><div class="game-title"><span class="name">${on ? `${rank + 1}. ` : ''}${esc(g.name)}</span>${on ? gameStatus(g, i) : ''}${newInventory ? badge : ''}</div>
           ${summary ? `<div class="game-meta muted">${summary}${expandable ? ` · ${count} drop${count === 1 ? '' : 's'}` : ''}${folded || !on ? nearestDeadline(g.campaigns) : ''}</div>` : ''}
           ${folded && g.campaigns.length ? dropSummary(g.campaigns, count) : ''}
           ${(!on || folded) && listings.length ? `<div class="listing-summary muted">${listingSummary}</div>` : ''}
@@ -780,7 +944,7 @@
     (target?.disabled ? section?.querySelector('input') : target)?.focus({ preventScroll: true });
   }
   function render() {
-    preserveFocus(() => { renderStatus(); renderStats(); renderNow(); renderGames(); renderLinking(); renderHistory(); renderLog(); });
+    preserveFocus(() => { renderStatus(); renderStats(); renderDiscovery(); renderNow(); renderGames(); renderLinking(); renderHistory(); renderLog(); });
   }
 
   for (const id of ['now', 'linking', 'history']) {
@@ -1014,13 +1178,14 @@
   const events = new EventSource('/api/events');
   events.onmessage = (e) => {
     state = JSON.parse(e.data);
+    serverOffset = state.catalog?.serverTime ? state.catalog.serverTime - Date.now() : 0;
     if (!saving && state.gamesRevision >= savedRevision) pendingGames = null;
     render();
   };
   events.onerror = () => { $('status').className = 'pill warn'; $('status').lastElementChild.textContent = 'Disconnected'; };
   // Keep deadlines and the local day current even while the farmer is idle.
   setInterval(() => state && preserveFocus(() => {
-    renderStats(); renderNow(); renderGames(); renderLinking();
+    renderStats(); renderDiscovery(); renderNow(); renderGames(); renderLinking();
   }), 30000);
 </script>
 </body>
