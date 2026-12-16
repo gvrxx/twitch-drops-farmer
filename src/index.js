@@ -81,8 +81,10 @@ const farmer = new Farmer({
 store.onChange = () => broadcast();
 
 let hadCatalog = false;
-async function refreshCatalog() {
-  const added = await catalog.refresh();
+async function refreshCatalog(manual) {
+  const pending = catalog.refresh({ manual });
+  broadcast();
+  const added = await pending;
   const entries = catalog.listings();
   store.setListings(entries);
   const available = entries.length > 0;
@@ -97,6 +99,7 @@ async function refreshCatalog() {
     farmer.wake({ refresh: true });
   }
   broadcast();
+  if (manual) return { added: added.length, catalog: catalog.snapshot() };
 }
 
 // Saved with the game so games without an event keep their picture after a restart.
@@ -185,7 +188,7 @@ function snapshot() {
     campaignsRefused: farmer.campaignsRefused,
     gamesRevision,
     inventoryError: farmer.inventoryError,
-    catalog: catalog && { status: catalog.status(), checkedAt: catalog.checkedAt },
+    catalog: catalog?.snapshot(),
     probing: farmer.probing && {
       gameId: farmer.probing.gameId,
       gameName: gameName(farmer.probing.gameId),
@@ -264,6 +267,10 @@ const actions = {
   refresh() {
     farmer.wake({ refresh: true });
   },
+  refreshcatalog() {
+    if (!catalog) throw new Error('DropsAlerts discovery is disabled.');
+    return pollCatalog(true);
+  },
   pause() {
     farmer.setPaused(true);
   },
@@ -309,10 +316,14 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
 
 // Resolve the first discovery source before the farmer decides whether a
 // Twitch fallback is needed. Browser startup runs concurrently with the request.
-async function pollCatalog() {
-  await refreshCatalog();
+let catalogTimer;
+async function pollCatalog(manual = false) {
+  const result = await refreshCatalog(manual);
+  // Both entry points share one timer, including when a manual check resets the interval.
+  clearTimeout(catalogTimer);
   const wait = Math.max(1000, Math.min(2_147_483_647, catalog.nextCheck - Date.now()));
-  setTimeout(pollCatalog, wait).unref();
+  catalogTimer = setTimeout(pollCatalog, wait).unref();
+  return result;
 }
 if (catalog) setInterval(broadcast, 60_000).unref();
 await Promise.all([browser.start(), catalog && pollCatalog()]);

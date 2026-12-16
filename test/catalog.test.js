@@ -111,6 +111,60 @@ test('rate limits, bad payloads and timeouts preserve fresh cache, then expire a
   assert.equal(c.listings().length, 1);
 });
 
+test('discovery history counts new active campaigns once, including after a restart', async (t) => {
+  const env = setup(t);
+  const c = env.create();
+  await c.refresh();
+  const initial = c.snapshot();
+  assert.equal(initial.active, 1);
+  assert.equal(initial.upcoming, 1);
+  assert.equal(initial.nextCheck, start + 5 * minute);
+  assert.deepEqual(initial.discoveries, []);
+  env.time += 5 * minute;
+  await c.refresh();
+  const restarted = env.create();
+  assert.deepEqual(restarted.snapshot().discoveries, [
+    { at: env.time, id: 'two', gameName: 'Example', name: 'Festival' },
+  ]);
+  assert.equal(restarted.snapshot().active, 2);
+  assert.equal(restarted.snapshot().upcoming, 0);
+  for (let i = 0; i < 13; i++) {
+    env.time += 5 * minute;
+    await restarted.refresh();
+  }
+  assert.equal(restarted.snapshot().checks.length, 12);
+  assert.equal(restarted.snapshot().checks[0].added, 0);
+  assert.equal(restarted.snapshot().discoveries.length, 1);
+  env.time += 8 * 86400000;
+  assert.deepEqual(restarted.snapshot().discoveries, []);
+});
+
+test('manual checks reset the schedule, avoid duplicate requests and respect retry delays', async (t) => {
+  const env = setup(t);
+  const c = env.create();
+  const manual = () => c.refresh({ manual: true });
+  await c.refresh();
+  env.time += minute;
+  const pending = manual();
+  assert.equal(c.snapshot().checking, true);
+  await assert.rejects(manual(), /in progress/);
+  await pending;
+  assert.equal(c.nextCheck, env.time + 5 * minute);
+  assert.equal(c.snapshot().checks[0].manual, true);
+  await assert.rejects(manual(), /wait/i);
+  env.time += 4 * minute;
+  await c.refresh();
+  assert.equal(env.requests.length, 2);
+  env.response = () => new Response(null, { status: 429, headers: { 'Retry-After': '900' } });
+  await manual();
+  assert.equal(c.snapshot().checks[0].failed, true);
+  assert.equal(c.snapshot().manualAt, env.time + 15 * minute);
+  assert.equal(c.snapshot().checkedAt, start + minute);
+  env.time += 6 * minute;
+  await assert.rejects(manual(), /wait/i);
+  assert.equal(env.requests.length, 3);
+});
+
 test('first load can fail without blocking the dashboard', async (t) => {
   const env = setup(t);
   env.response = () => new Response('invalid json');
