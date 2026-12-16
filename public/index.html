@@ -313,6 +313,21 @@
   };
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const safeUrl = (u) => (/^https:\/\//.test(u ?? '') ? esc(u) : '');
+  // Twitch can replace a saved cover with a tiny search or stream thumbnail.
+  // Choose the CDN size at display time without changing saved games or reward artwork.
+  function gamePoster(url, sizes) {
+    if (!url) return '<img alt="">';
+    const match = /^(https:\/\/static-cdn\.jtvnw\.net\/ttv-boxart\/[^?#,\s]+-)(\d+x\d+|\{width\}x\{height\}|%7Bwidth%7Dx%7Bheight%7D)(\.(?:jpe?g|png|webp)(?:[?#][^\s,]*)?)$/i.exec(url);
+    if (!match || parseInt(match[2], 10) >= 285) return `<img loading="lazy" src="${safeUrl(url)}" alt="">`;
+    const at = (size) => safeUrl(match[1] + size + match[3]);
+    const fallback = /^\d/.test(match[2]) ? safeUrl(url) : at('120x160');
+    return `<img loading="lazy" sizes="${sizes}" srcset="${at('120x160')} 120w, ${at('240x320')} 240w, ${at('285x380')} 285w" src="${fallback}" alt="">`;
+  }
+  // An older artwork key may only exist at the size Twitch supplied.
+  document.addEventListener('error', (e) => {
+    if (e.target.matches?.('img[srcset]')) e.target.removeAttribute('srcset');
+  }, true);
+
   const ago = (t) => { if (!t) return 'never'; const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'just now' : `${m} min ago`; };
   const day = 86_400_000;
   function deadline(end, urgentOnly = false) {
@@ -635,7 +650,7 @@
       const folded = expandable && collapsed.has(g.id);
       return `<div class="game${on ? ' card' : ''}${expandable ? ' expandable' : ''}" data-id="${esc(g.id)}">
         <input type="checkbox" ${on ? 'checked' : ''} data-act="toggle" aria-label="Farm ${esc(g.name)}">
-        ${g.boxArtURL ? `<img loading="lazy" src="${safeUrl(g.boxArtURL)}" alt="">` : '<img alt="">'}
+        ${gamePoster(g.boxArtURL, on ? '(max-width: 560px) 60px, 76px' : '60px')}
         <div class="game-info"><div class="game-title"><span class="name">${on ? `${rank + 1}. ` : ''}${esc(g.name)}</span>${on ? gameStatus(g, i) : ''}</div>
           ${summary ? `<div class="game-meta muted">${summary}${expandable ? ` · ${count} drop${count === 1 ? '' : 's'}` : ''}${folded || !on ? nearestDeadline(g.campaigns) : ''}</div>` : ''}
           ${folded && g.campaigns.length ? dropSummary(g.campaigns, count) : ''}
@@ -688,7 +703,7 @@
       const url = camps.find((c) => c.accountLinkURL)?.accountLinkURL;
       const ends = Math.min(...camps.map((c) => Date.parse(c.endAt) || Infinity));
       return `<div class="row">
-        ${g.boxArtURL ? `<img loading="lazy" src="${safeUrl(g.boxArtURL)}" alt="">` : '<img alt="">'}
+        ${gamePoster(g.boxArtURL, '36px')}
         <div><div class="name${sel.has(g.id) ? ' unlinked-note' : ''}">${esc(g.name)}${sel.has(g.id) ? ' <span class="tag">· selected</span>' : ''}</div>
           <div class="muted">${camps.map((c) => esc(c.name)).join(', ')}${Number.isFinite(ends) ? ` · ${deadline(ends)}` : ''}</div></div>
         ${url ? `<a class="button" href="${safeUrl(url)}" target="_blank" rel="noopener">Link account</a>` : '<span class="muted">No link given</span>'}
@@ -906,7 +921,7 @@
     box.innerHTML = results.map((g, i) => {
       const tag = selected.has(g.id) ? 'Selected' : g.hasDrops ? 'Has drops' : g.upcoming ? 'Upcoming' : 'No known event';
       return `<button type="button" role="option" data-i="${i}" class="${i === active ? 'active' : ''}" ${selected.has(g.id) ? 'disabled' : ''}>
-        ${g.boxArtURL ? `<img loading="lazy" src="${safeUrl(g.boxArtURL)}" alt="">` : '<img alt="">'}<span>${esc(g.name)}</span><span class="tag">${tag}</span></button>`;
+        ${gamePoster(g.boxArtURL, '27px')}<span>${esc(g.name)}</span><span class="tag">${tag}</span></button>`;
     }).join('') + (note ? `<div class="note muted">${esc(note)}</div>` : '');
     box.hidden = !results.length && !note;
     $('addname').setAttribute('aria-expanded', String(!box.hidden));

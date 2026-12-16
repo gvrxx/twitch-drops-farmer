@@ -5,9 +5,16 @@ import fs from 'node:fs';
 const html = fs.readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
 const browser = await chromium.launch({ args: process.platform === 'darwin' ? ['--in-process-gpu'] : [] });
 try {
-  const page = await browser.newPage();
+  const page = await browser.newPage({ deviceScaleFactor: 2 });
   await page.route('**/*', (route) => route.request().isNavigationRequest()
     ? route.fulfill({ contentType: 'text/html', body: html }) : route.abort());
+  const cdn = 'https://static-cdn.jtvnw.net/ttv-boxart/';
+  await page.route(cdn + '**', (route) => {
+    const url = route.request().url();
+    if (url.includes('missing-240x320')) return route.abort();
+    const [, w, h] = url.match(/-(\d+)x(\d+)\.jpg/) ?? [];
+    return route.fulfill({ contentType: 'image/svg+xml', body: `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"/>` });
+  });
   await page.addInitScript(() => {
     window.EventSource = class { constructor() { window.stream = this; } };
   });
@@ -250,6 +257,33 @@ try {
   if (await page.evaluate(() => window.gameWrites.at(-1).join() !== '1,2,3')) throw new Error('Keyboard priority restore failed');
   if (await beta.getAttribute('aria-expanded') !== 'false') throw new Error('Reordering expanded drops');
   if (await page.locator('#games').evaluate((el) => el.scrollWidth > el.clientWidth)) throw new Error('Games overflow on phone');
+  await page.setViewportSize({ width: 1100, height: 1100 });
+  await page.evaluate((cdn) => {
+    window.sample.games[0].boxArtURL = cdn + '263490_IGDB-40x53.jpg?rev=9';
+    window.sample.games[1].boxArtURL = cdn + '515025-{width}x{height}.jpg';
+    window.sample.games[2].priority = null;
+    window.sample.games[2].boxArtURL = cdn + '1630982727_IGDB-120x160.jpg';
+    window.sample.gamesRevision = 10;
+    window.fireSnapshot();
+  }, cdn);
+  const checkPoster = async (id, expected) => {
+    const poster = page.locator('[data-id="' + id + '"] > img');
+    await poster.scrollIntoViewIfNeeded();
+    await page.waitForFunction(([id, url]) => {
+      const img = document.querySelector('[data-id="' + id + '"] > img');
+      return img?.complete && img.naturalWidth > 0 && img.currentSrc === url;
+    }, [id, cdn + expected], { timeout: 3000 });
+  };
+  await checkPoster('1', '263490_IGDB-240x320.jpg?rev=9');
+  await checkPoster('2', '515025-240x320.jpg');
+  await checkPoster('3', '1630982727_IGDB-120x160.jpg');
+  await page.evaluate((cdn) => {
+    window.sample.games[0].boxArtURL = cdn + 'missing-40x53.jpg';
+    window.sample.games[2].priority = 2;
+    window.fireSnapshot();
+  }, cdn);
+  await checkPoster('1', 'missing-40x53.jpg');
+  await checkPoster('3', '1630982727_IGDB-240x320.jpg');
   console.log('Dashboard checks passed.');
 } finally {
   await browser.close();
