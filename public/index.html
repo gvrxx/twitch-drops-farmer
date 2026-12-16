@@ -43,10 +43,36 @@
   .sources .warn { color: var(--warn); }
   .now-head { display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; }
   .now-head a { font-size: 18px; font-weight: 600; color: var(--text); }
-  .game { display: grid; grid-template-columns: auto 48px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 12px 16px; }
-  .game + .game { border-top: 1px solid var(--line); }
-  .divider { padding: 18px 16px 8px; border-top: 3px solid var(--line); font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
-  .game img { width: 48px; height: 64px; object-fit: cover; border-radius: 4px; background: var(--bar); }
+  .games-toolbar { display: flex; flex-wrap: wrap; gap: 10px 18px; margin: 24px 0 16px; }
+  .group-title { display: flex; align-items: center; gap: 9px; color: var(--text); font-size: 15px;
+    text-transform: none; font-weight: 650; letter-spacing: normal; margin: 0 0 12px; }
+  .group-title svg { width: 18px; height: 18px; color: var(--accent); }
+  .group-count { padding: 2px 8px; border-radius: 999px; font-size: 12px; background: var(--accent-soft); color: var(--accent); }
+  .rule { flex: 1; height: 1px; background: var(--line); margin-left: 5px; }
+  .other-heading { margin: 0; }
+  .selected-games + .other-heading { margin-top: 24px; }
+  .other-heading button { width: 100%; margin: 0; padding: 5px 0; background: transparent; border: 0; }
+  .other-heading .group-count { background: var(--bar); color: var(--muted); }
+  .other-heading button:hover, .other-heading button:hover .chevron { color: var(--accent); }
+  .other-games { margin-top: 10px; padding: 0; }
+  .game { display: grid; grid-template-columns: auto 84px minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 10px 14px; }
+  .selected-games { display: grid; gap: 10px; }
+  .other-games .game { grid-template-columns: auto 66px minmax(0, 1fr); }
+  .other-games .game + .game { border-top: 1px solid var(--line); }
+  .game > img { display: block; width: 100%; aspect-ratio: 3 / 4; object-fit: cover; border-radius: 7px; background: var(--bar); }
+  .game-info { overflow-wrap: anywhere; }
+  .game-info .summary, .listing-summary { margin-top: 5px; font-size: 13px; }
+  .selected-games .name { font-size: 16px; }
+  .expandable { cursor: pointer; transition: border-color .15s, background-color .15s; }
+  @media (hover: hover) {
+    .expandable:hover { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); background: color-mix(in srgb, var(--accent) 4%, var(--panel)); }
+  }
+  .expandable:hover .chevron { color: var(--accent); }
+  .disclosure { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; background: transparent; }
+  .chevron { width: 9px; height: 9px; border: solid currentColor; border-width: 0 2px 2px 0; color: var(--muted);
+    margin: -4px 5px 0; transform: rotate(45deg); }
+  [aria-expanded="true"] > .chevron { transform: rotate(225deg); margin-top: 4px; }
+  .now-head .disclosure { align-self: center; margin-left: auto; }
   .game-title, .game-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
   .game-title { position: relative; }
   .game .name { font-weight: 600; overflow-wrap: anywhere; }
@@ -71,10 +97,11 @@
   @media (hover: hover) {
     .game-title button:hover + .status-tip:not([hidden]) { display: block; }
   }
-  .game .order { display: flex; gap: 4px; }
-  .game .order button { padding: 2px 8px; }
-  .game input { width: 18px; height: 18px; accent-color: var(--accent); }
-  .campaigns { grid-column: 2 / -1; display: grid; gap: 10px; }
+  .game .order { display: flex; align-items: center; gap: 5px; }
+  .game .order button:not(.disclosure) { width: 30px; height: 30px; padding: 0; background: transparent; }
+  .order button:disabled { opacity: .4; cursor: default; }
+  .game input { cursor: pointer; width: 18px; height: 18px; accent-color: var(--accent); }
+  .campaigns { grid-column: 2 / -1; display: grid; gap: 14px; border-top: 1px solid var(--line); padding: 14px 0 4px; overflow-wrap: anywhere; }
   .campaign { border-left: 3px solid var(--line); padding-left: 10px; }
   .campaign.linked-no { border-left-color: var(--bad); }
   .drop { display: grid; grid-template-columns: 28px 1fr 90px; gap: 8px; align-items: center; margin-top: 6px; font-size: 13px; }
@@ -86,7 +113,7 @@
   .log { font: 12px/1.6 ui-monospace, Menlo, monospace; max-height: 260px; overflow: auto; }
   .log .warn { color: var(--warn); } .log .error { color: var(--bad); } .log .success { color: var(--ok); }
   .empty { padding: 24px 16px; text-align: center; }
-  .add-game { position: relative; display: flex; gap: 8px; margin-bottom: 10px; }
+  .add-game { position: relative; flex: 1 1 310px; min-width: 0; display: flex; gap: 8px; margin: 0; }
   .add-game input { flex: 1; min-width: 0; font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
   .suggest { position: absolute; z-index: 5; top: calc(100% + 4px); left: 0; right: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgb(0 0 0 / .18); overflow: hidden; }
   .suggest[hidden] { display: none; }
@@ -97,14 +124,13 @@
   .suggest img { width: 27px; height: 36px; object-fit: cover; border-radius: 3px; background: var(--bar); flex: none; }
   .suggest .tag { margin-left: auto; font-size: 12px; color: var(--muted); }
   .suggest .note { padding: 8px 10px; font-size: 13px; }
-  .fold { padding: 2px 8px; font-size: 12px; color: var(--muted); }
   .summary { font-size: 13px; }
   .unlinked-note { color: var(--bad); }
   .kickstart { margin-top: 8px; padding: 8px 10px; border-left: 3px solid var(--warn); background: color-mix(in srgb, var(--warn) 10%, transparent); border-radius: 6px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 13px; }
   .kickstart-text { flex: 1; min-width: 180px; }
   .kickstart-actions { display: flex; gap: 6px; flex-wrap: wrap; }
   label.toggle { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
-  .order-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; font-size: 13px; }
+  .order-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 13px; }
   select { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; }
   .row { display: grid; grid-template-columns: 36px 1fr auto; gap: 12px; align-items: center; padding: 10px 16px; }
   .row + .row, .row + .more, .more + .row { border-top: 1px solid var(--line); }
@@ -120,9 +146,19 @@
   .version { font-size: 12px; font-weight: 500; color: var(--muted); text-decoration: none; margin-left: 4px; }
   .version:hover { text-decoration: underline; }
   @media (max-width: 560px) {
-    .game { grid-template-columns: auto 40px minmax(0, 1fr); }
-    .game .order { grid-column: 2 / -1; }
-    .game > img { width: 40px; height: 54px; }
+    .game, .other-games .game { grid-template-columns: auto 60px minmax(0, 1fr); gap: 8px; padding: 10px; }
+    .game input { margin: 0; }
+    .kickstart-text { min-width: 0; flex-basis: 100%; }
+    .kickstart-actions > * { max-width: 100%; }
+    .game .order { grid-column: 3; }
+    .game.expandable > img, .game.expandable > input { grid-row: 1 / 3; }
+    .game.expandable > input { grid-column: 1; }
+    .game.expandable > img { grid-column: 2; }
+    .game .order .disclosure { margin-left: auto; }
+    .game .campaigns { grid-column: 1 / -1; }
+    .game-title .pill { white-space: normal; text-align: left; }
+    .selected-games .name { font-size: 15px; }
+    .order-row select { max-width: 100%; }
   }
 </style>
 </head>
@@ -141,21 +177,22 @@
 
   <section class="card now" id="now"></section>
 
-  <h2>Games <span class="muted" id="gameshint" style="text-transform:none;letter-spacing:0"></span></h2>
-  <div class="order-row">
-    <label for="order">Farm first:</label>
-    <select id="order">
-      <option value="ending">The campaign ending soonest</option>
-      <option value="priority">My order (↑↓)</option>
-    </select>
+  <div class="games-toolbar">
+    <form id="addgame" class="add-game">
+      <input id="addname" type="text" placeholder="Search any game to add it, e.g. Rust" aria-label="Search for a game" autocomplete="off"
+        role="combobox" aria-expanded="false" aria-controls="suggest" aria-autocomplete="list">
+      <button type="submit">Add game</button>
+      <div id="suggest" class="suggest" role="listbox" hidden></div>
+    </form>
+    <div class="order-row">
+      <label for="order">Farm first:</label>
+      <select id="order">
+        <option value="ending">The campaign ending soonest</option>
+        <option value="priority">My order (↑↓)</option>
+      </select>
+    </div>
   </div>
-  <form id="addgame" class="add-game">
-    <input id="addname" type="text" placeholder="Search any game to add it, e.g. Rust" aria-label="Search for a game" autocomplete="off"
-      role="combobox" aria-expanded="false" aria-controls="suggest" aria-autocomplete="list">
-    <button type="submit">Add game</button>
-    <div id="suggest" class="suggest" role="listbox" hidden></div>
-  </form>
-  <section class="card" style="padding:0" id="games"></section>
+  <section id="games" aria-label="Games"></section>
 
   <h2>Needs linking <span class="muted" style="text-transform:none;letter-spacing:0">· campaigns that are skipped until you link your game account</span></h2>
   <section class="card" style="padding:0" id="linking"></section>
@@ -194,16 +231,25 @@
     try { localStorage.setItem('collapsed', JSON.stringify([...collapsed])); } catch {}
     render();
   }
-  const foldButton = (key, count) =>
-    `<button class="fold" data-act="collapse" data-key="${esc(key)}" aria-expanded="${!collapsed.has(key)}">${collapsed.has(key) ? `Show drops (${count})` : 'Hide drops'}</button>`;
+  const chevron = '<span class="chevron" aria-hidden="true"></span>';
+  const disclosure = (key, name) =>
+    `<button class="disclosure" data-act="collapse" data-key="${esc(key)}" aria-label="Drops for ${esc(name)}" aria-expanded="${!collapsed.has(key)}">${chevron}</button>`;
+
+  // Keep the whole card clickable without turning its nested controls into toggles.
+  function toggleCard(e) {
+    if (e.target.closest('button, a, input, label, .status-tip') || window.getSelection()?.isCollapsed === false) return;
+    const button = e.target.closest('.expandable')?.querySelector('.disclosure');
+    if (button) toggleCollapsed(button.dataset.key);
+  }
 
   // One line standing in for a folded drop list.
-  function dropSummary(camps) {
+  function dropSummary(camps, total) {
     const drops = camps.flatMap((c) => c.drops).filter((d) => !d.publicOnly);
     if (!drops.length) return '<div class="summary muted">Awaiting Twitch inventory</div>';
     const claimed = drops.filter((d) => d.claimed).length;
+    const tracked = total > drops.length ? 'tracked ' : '';
     const next = drops.filter((d) => !d.claimed && d.required).sort((a, b) => (b.current / b.required) - (a.current / a.required))[0];
-    return `<div class="summary muted">${claimed} of ${drops.length} drops claimed${next ? ` · closest: ${esc(next.name)} ${next.current}/${next.required} min` : ''}</div>`;
+    return `<div class="summary muted">${claimed} of ${drops.length} ${tracked}drop${drops.length === 1 ? '' : 's'} claimed${next ? ` · Closest: ${esc(next.name)} ${next.current}/${next.required} min` : ''}</div>`;
   }
 
   // Keep the latest local list until its save has appeared on the event stream.
@@ -326,18 +372,21 @@
       : '';
     const msg = probingNote + (state.message && state.phase !== 'blocked' && !state.probing ? `<div class="muted">${esc(state.message)}</div>` : '');
     if (!w) {
+      $('now').classList.remove('expandable');
       $('now').innerHTML = `<div class="now-head"><strong>Not watching anything</strong></div>${msg}${sourceStatus()}`;
       return;
     }
     const game = state.games.find((g) => g.id === w.gameId);
     const camps = (game?.campaigns ?? []).filter((c) => w.campaignIds?.includes(c.id));
+    const expandable = camps.some((c) => c.drops.length);
+    $('now').classList.toggle('expandable', expandable);
     $('now').innerHTML = `<div class="now-head">
         <a href="https://www.twitch.tv/${encodeURIComponent(w.login)}" target="_blank" rel="noopener">${esc(w.displayName)}</a>
         <span class="muted">${esc(w.gameName ?? '')} · since ${new Date(w.since).toLocaleTimeString()}</span>
         <span class="pill ${w.videoOk ? 'ok' : 'warn'}"><span class="dot"></span>${w.videoOk ? 'Video playing' : 'Video stalled'}</span>
-        ${camps.some((c) => c.drops.length) ? foldButton('now', camps.reduce((n, c) => n + c.drops.length, 0)) : ''}
+        ${expandable ? disclosure('now', 'current stream') : ''}
       </div>${msg}
-      ${collapsed.has('now') ? dropSummary(camps) : camps.map((c) => campaignBlock(c)).join('')}
+      ${expandable && collapsed.has('now') ? dropSummary(camps) : camps.map((c) => campaignBlock(c)).join('')}
       ${sourceStatus()}`;
   }
 
@@ -401,23 +450,18 @@
   function renderGames() {
     if (selectionTimer !== null) return;
     $('order').value = state.farmOrder;
-    $('gameshint').textContent = state.farmOrder === 'ending'
-      ? '· tick to farm; numbers show the farming order, ↑↓ breaks ties'
-      : '· tick to farm, top = highest priority';
     if (!state.games.length) {
-      $('games').innerHTML = `<div class="empty muted">${state.phase === 'login' ? 'Log in to Twitch to load campaigns.' : state.campaignsRefused ? 'Twitch refused to send the campaign list.' : 'No active drop campaigns found yet.'}</div>`;
+      $('games').innerHTML = `<div class="card empty muted">${state.phase === 'login' ? 'Log in to Twitch to load campaigns.' : state.campaignsRefused ? 'Twitch refused to send the campaign list.' : 'No active drop campaigns found yet.'}</div>`;
       return;
     }
     const sel = selectedGames();
     const order = farmingOrder();
-    // Selected games come first; a labelled divider starts the rest.
-    const firstOther = state.games.findIndex((g) => !sel.some((s) => s.id === g.id));
-    $('games').innerHTML = state.games.map((g, i) => {
-      const divider = i === firstOther && (sel.length || hasCatalog())
-        ? `<div class="divider"><button data-act="collapse" data-key="others" aria-expanded="${!collapsed.has('others')}">${collapsed.has('others') ? 'Show' : 'Hide'} ${sel.length ? 'other ' : ''}games (${state.games.length - firstOther})</button></div>` : '';
-      const idx = sel.findIndex((s) => s.id === g.id);
-      const on = idx >= 0;
-      if (!on && collapsed.has('others') && (sel.length || hasCatalog())) return divider;
+    const selected = new Map(sel.map((g, i) => [g.id, i]));
+    const mine = state.games.filter((g) => selected.has(g.id));
+    const others = state.games.filter((g) => !selected.has(g.id));
+    function gameRow(g, i) {
+      const idx = selected.get(g.id);
+      const on = idx !== undefined;
       const rank = order.findIndex((s) => s.id === g.id);
       const listings = g.listings ?? [];
       const upcoming = listings.filter((c) => c.upcoming).length;
@@ -428,22 +472,40 @@
         && !g.kickstart && g.campaigns.every((c) => c.accountConnected === false);
       const count = [...g.campaigns, ...listings].reduce((n, c) => n + (c.drops?.length ?? 0), 0);
       const listingSummary = listings.map((c) => c.upcoming ? `${esc(c.name)} starts ${new Date(c.start).toLocaleDateString()}` : `${esc(c.name)} · ${left(new Date(c.end).toISOString())}`).join(' · ');
-      return `${divider}<div class="game" data-id="${esc(g.id)}">
+      const expandable = on && count > 0;
+      const folded = expandable && collapsed.has(g.id);
+      return `<div class="game${on ? ' card' : ''}${expandable ? ' expandable' : ''}" data-id="${esc(g.id)}">
         <input type="checkbox" ${on ? 'checked' : ''} data-act="toggle" aria-label="Farm ${esc(g.name)}">
         ${g.boxArtURL ? `<img loading="lazy" src="${safeUrl(g.boxArtURL)}" alt="">` : '<img alt="">'}
-        <div><div class="game-title"><span class="name">${on ? `${rank + 1}. ` : ''}${esc(g.name)}</span>${on ? gameStatus(g, i) : ''}</div>
-          ${summary ? `<div class="game-meta muted">${summary}${on && count ? foldButton(g.id, count) : ''}</div>` : ''}
-          ${!on && listings.length ? `<div class="muted">${listingSummary}</div>` : ''}
+        <div class="game-info"><div class="game-title"><span class="name">${on ? `${rank + 1}. ` : ''}${esc(g.name)}</span>${on ? gameStatus(g, i) : ''}</div>
+          ${summary ? `<div class="game-meta muted">${summary}${expandable ? ` · ${count} drop${count === 1 ? '' : 's'}` : ''}</div>` : ''}
+          ${folded && g.campaigns.length ? dropSummary(g.campaigns, count) : ''}
+          ${(!on || folded) && listings.length ? `<div class="listing-summary muted">${listingSummary}</div>` : ''}
           ${g.kickstart ? `<div class="kickstart"><div class="kickstart-text"><strong>Possible Drops — verify on Twitch:</strong> streamers tagged <code>DropsEnabled</code> are live. Check Campaigns; if active, watch ${esc(g.kickstart.displayName)} for ~1–2 min in your normal browser, then click <strong>Refresh now</strong>.</div><div class="kickstart-actions"><a class="button" href="https://www.twitch.tv/drops/campaigns" target="_blank" rel="noopener">Check Campaigns</a><a class="button" href="https://www.twitch.tv/${encodeURIComponent(g.kickstart.streamer)}" target="_blank" rel="noopener">Open ${esc(g.kickstart.displayName)}</a><button type="button" data-act="snooze">Snooze 7 days</button></div></div>` : ''}
         </div>
-        <div class="order">${on ? `<button data-act="up" ${idx === 0 ? 'disabled' : ''} aria-label="Higher priority">↑</button><button data-act="down" ${idx === sel.length - 1 ? 'disabled' : ''} aria-label="Lower priority">↓</button>` : ''}</div>
-        ${on && (g.campaigns.length || listings.length) ? `<div class="campaigns">
-          ${collapsed.has(g.id) && count
-            ? (g.campaigns.length ? dropSummary(g.campaigns) : '') + (listings.length ? `<div class="muted">${listingSummary}</div>` : '')
-            : g.campaigns.map((c) => campaignBlock(c, linkWarningShown)).join('') + listings.map(publicListing).join('')}
+        ${on ? `<div class="order">
+          <button data-act="up" ${idx === 0 ? 'disabled' : ''} aria-label="Higher priority" title="Higher priority">↑</button>
+          <button data-act="down" ${idx === sel.length - 1 ? 'disabled' : ''} aria-label="Lower priority" title="Lower priority">↓</button>
+          ${expandable ? disclosure(g.id, g.name) : ''}
+        </div>` : ''}
+        ${on && !folded && (g.campaigns.length || listings.length) ? `<div class="campaigns">
+          ${g.campaigns.map((c) => campaignBlock(c, linkWarningShown)).join('') + listings.map(publicListing).join('')}
         </div>` : ''}
       </div>`;
-    }).join('');
+    }
+    const showOthers = !collapsed.has('others');
+    $('games').innerHTML = (mine.length ? `
+      <h2 class="group-title">
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m2 6 2 2 4-4M12 6h10M2 14l2 2 4-4M12 14h10M12 21h10"/></svg>
+        Selected games <span class="group-count">${mine.length}</span><span class="rule"></span>
+      </h2>
+      <div class="selected-games">${mine.map(gameRow).join('')}</div>` : '')
+      + (others.length ? `
+      <h2 class="other-heading"><button class="group-title" data-act="collapse" data-key="others" aria-expanded="${showOthers}">
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+        ${mine.length ? 'Other games' : 'Available games'} <span class="group-count">${others.length}</span><span class="rule"></span>${chevron}
+      </button></h2>
+      ${showOthers ? `<div class="card other-games">${others.map(gameRow).join('')}</div>` : ''}` : '');
   }
 
   // Games with campaigns waiting for a game account link; selected games first.
@@ -535,7 +597,9 @@
 
   for (const id of ['now', 'linking', 'history']) {
     $(id).addEventListener('click', (e) => {
-      if (e.target.dataset.act === 'collapse') toggleCollapsed(e.target.dataset.key);
+      const button = e.target.closest('[data-act="collapse"]');
+      if (button) toggleCollapsed(button.dataset.key);
+      else if (id === 'now') toggleCard(e);
     });
   }
   $('order').onchange = (e) => post('order', { order: e.target.value });
@@ -558,8 +622,10 @@
       status.focus({ preventScroll: true }); // Touch browsers don't always focus a tapped button.
       return;
     }
-    const act = e.target.dataset.act;
-    if (act === 'collapse') return toggleCollapsed(e.target.dataset.key);
+    const control = e.target.closest('[data-act]');
+    if (!control) return toggleCard(e);
+    const act = control.dataset.act;
+    if (act === 'collapse') return toggleCollapsed(control.dataset.key);
     const id = e.target.closest('.game')?.dataset.id;
     if (!act || !id) return;
     if (act === 'snooze') return post('snoozegame', { gameId: id });

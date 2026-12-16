@@ -304,7 +304,7 @@ The app's browser uses its own profile, so your normal browsers, bookmarks and l
 | Checkbox | Choose which games to farm. The number before a selected game is its place in the farming order. |
 | **Farm first** | **The campaign ending soonest** (default) farms the game whose campaign ends first, and the ↑/↓ arrows only break ties. **My order (↑↓)** farms the games in the order you set with the arrows. |
 | **Search box** | Finds any Twitch game as you type, including games with no event, and adds the one you pick. Results show whether a game has drops right now. |
-| **Hide drops / Show drops** | Folds a game's drop list, or the one under the stream you're watching, into a one-line summary. Your choice is remembered in that browser. |
+| **Game and stream cards** | Click a selected game or the current stream to expand or collapse its drops. You can also focus the chevron and press Enter or Space. The browser remembers which lists you collapsed. |
 | **Refresh now** | Rechecks Twitch inventory and the current selections. The public catalogue stays on its five-minute schedule. |
 | **Pause / Resume** | Stops or restarts watching. The app stays open. |
 | **Auto-claim** | Turns automatic claiming on or off. |
@@ -319,7 +319,7 @@ The app's browser uses its own profile, so your normal browsers, bookmarks and l
 
 ### Campaign discovery
 
-The dashboard lists active campaigns and upcoming start dates in local time. Select a game to see its reward artwork, watch times, subscription requirements and any channel restrictions. Use **Hide other games** to collapse the rest of the catalogue.
+The dashboard lists active campaigns and upcoming start dates in local time. Select a game to see its reward artwork, watch times, subscription requirements and any channel restrictions. Click the **Other games** heading to collapse or expand the rest of the catalogue.
 
 Every five minutes the server requests the same public [DropsAlerts feed](https://dropsalerts.com/docs) for everyone. It sends no Twitch login, cookies, account ID or game selections. The service sees the server’s public IP address. No API key is required. Set `DROPS_ALERTS=false` to use Twitch alone.
 
