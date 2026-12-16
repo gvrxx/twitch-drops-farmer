@@ -2,6 +2,10 @@
 
 Each version is published on the [Releases page](https://github.com/gvrxx/twitch-drops-farmer/releases), with a Docker image tagged the same. The version the app is running shows next to its name on the dashboard.
 
+## Unreleased
+
+- Load sharper Twitch posters for the card size and screen density, even when a saved game has a tiny thumbnail. Fall back to the original artwork if the larger image is unavailable.
+
 ## 1.2.0 (2026-12-16)
 
 ### Campaign discovery
