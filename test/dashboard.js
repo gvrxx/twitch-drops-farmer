@@ -52,6 +52,9 @@ try {
     };
     const fire = () => window.stream.onmessage({ data: JSON.stringify(snapshot) });
     const writes = [];
+    window.gameWrites = writes;
+    window.fireSnapshot = fire;
+    window.sample = snapshot;
     let release;
     const pending = new Promise((resolve) => { release = resolve; });
     window.fetch = async (url, opts) => {
@@ -80,7 +83,13 @@ try {
     snapshot.gamesRevision = 2;
     fire();
     check(document.activeElement === input('2'), 'lost checkbox focus');
-    check(game('1').textContent.includes('15 min left'), 'wrong deadline');
+    check(game('1').querySelector('.urgent')?.textContent === '15 min left', 'wrong deadline');
+    snapshot.history = { watch: [], watchedMinutes: 122, claims: [], since: now,
+      claimTimes: [...Array(55).fill(now), now - 3 * 86400000] };
+    fire();
+    const stat = (id) => document.getElementById(id).textContent;
+    check(stat('today') === '55' && stat('watched') === '2 h 2 min', 'wrong claim or watch statistics');
+    check(stat('remaining') === '2', 'public reward counted in remaining drops');
     check(game('2').textContent.includes('1. Beta'), 'unfinishable campaign ranked first');
     check(game('2').textContent.includes('1 upcoming') && game('2').textContent.includes('2 subs'), 'listing missing');
     check(game('2').querySelectorAll('.bar').length === 1, 'public reward shown as personal progress');
@@ -89,6 +98,8 @@ try {
     game('2').querySelector('img').click();
     check(disclosure('2')?.getAttribute('aria-expanded') === 'false' && !game('2').querySelector('.campaigns'), 'poster did not close drops');
     fire();
+    check(game('2').querySelector('[role=progressbar]')?.getAttribute('aria-valuenow') === '16', 'wrong next drop progress');
+    check(game('2').querySelector('.urgent'), 'collapsed card missing deadline');
     check(game('2').textContent.includes('2 drops') && game('2').textContent.includes('1 tracked drop'), 'listed and tracked counts conflated');
     check(!game('2').querySelector('.campaigns'), 'closed card reopened on refresh');
     game('2').querySelector('.name').click();
@@ -105,6 +116,21 @@ try {
     check(!game('3') && game('2').querySelector('.drop'), 'collapsing catalogue affected selected cards');
     others().click();
     check(game('3') && writes.length === 2, 'browsing cards changed selection');
+    const filter = (name) => document.querySelector('[data-filter="' + name + '"]').click();
+    filter('Upcoming');
+    check(!game('1') && game('2') && game('3'), 'upcoming filter missed a mixed game');
+    filter('Active');
+    check(game('1') && game('2') && !game('3'), 'upcoming-only listed as active');
+    filter('Completed');
+    check(!game('1') && !game('2') && !game('3'), 'unclaimed games counted as complete');
+    snapshot.games[1].campaigns[0].drops = [{ name: 'Badge', required: 100, current: 100, claimed: true }];
+    fire();
+    check(game('2') && !game('1') && stat('remaining') === '1', 'live completion or global count incorrect');
+    game('2').click();
+    check(game('2').querySelector('.summary-progress.done strong')?.textContent === '100%', 'missing complete bar');
+    game('2').click();
+    filter('All');
+    snapshot.games[1].campaigns[0].drops = [...campaign.drops];
     const sources = () => document.querySelector('.sources').textContent;
     check(sources().includes('DropsAlerts') && sources().includes('Twitch inventory'), 'missing separate sources');
     check(!sources().includes('unavailable'), 'irrelevant refusal shown when catalogue is healthy');
@@ -146,6 +172,9 @@ try {
     snapshot.games[0].dormant.reason = 'Game account not linked';
     snapshot.watching.videoOk = false;
     fire();
+    filter('Unlinked');
+    check(game('1') && !game('2') && writes.length === 2, 'link filter changed selection');
+    filter('All');
     check(pill('1').matches('.bad') && pill('1').textContent === 'Not linked', 'missing account warning');
     check(!game('1').querySelector('.unlinked-note') && game('1').querySelector('a')?.textContent === 'Link account', 'duplicate warning or missing link');
     game('1').querySelector('a').addEventListener('click', (e) => e.preventDefault());
@@ -164,6 +193,38 @@ try {
     snapshot.games[0].dormant = { reason: 'No active event', nextCheckAt: now + 60_000 };
     fire();
   });
+  // Drag across a filtered selection. A live event during the gesture must not remove the grip.
+  await page.evaluate(() => {
+    window.sample.games[2].priority = 2;
+    window.sample.games[2].campaigns = [{ name: 'Final', endAt: new Date(Date.now() + 26 * 3600000).toISOString(),
+      drops: [{ name: 'Medal', required: 60, current: 25 }] }];
+    window.sample.games[0].listings = window.sample.games[2].listings;
+    window.sample.games[1].listings = [];
+    window.fireSnapshot();
+  });
+  const clickFilter = (name) => page.getByRole('button', { name, exact: true }).click();
+  await clickFilter('Upcoming');
+  if (await page.locator('[data-id="3"] .urgent').count()) throw new Error('Distant campaign marked urgent');
+  const moveGrip = async (from, to, cancel = false) => {
+    const grip = (id) => page.locator('[data-id="' + id + '"] .grip');
+    await grip(from).scrollIntoViewIfNeeded();
+    const start = await grip(from).boundingBox();
+    const end = await grip(to).boundingBox();
+    await page.mouse.move(start.x + 10, start.y + 10);
+    await page.mouse.down();
+    await page.mouse.move(start.x + 10, start.y + 20);
+    await page.evaluate(() => window.fireSnapshot());
+    await page.mouse.move(end.x + 10, end.y + 10, { steps: 4 });
+    if (cancel) await page.keyboard.press('Escape');
+    await page.mouse.up();
+  };
+  await moveGrip('1', '3', true);
+  if (await page.evaluate(() => window.gameWrites.length !== 2)) throw new Error('Escape did not cancel drag');
+  await moveGrip('1', '3');
+  if (await page.evaluate(() => window.gameWrites.at(-1).join() !== '3,2,1')) throw new Error('Drag changed hidden priority');
+  await moveGrip('1', '3');
+  if (await page.evaluate(() => window.gameWrites.at(-1).join() !== '1,2,3')) throw new Error('Drag upwards failed');
+  await clickFilter('All');
   const beta = page.getByRole('button', { name: 'Drops for Beta', exact: true });
   await beta.press('Enter');
   if (await beta.getAttribute('aria-expanded') !== 'false') throw new Error('Keyboard did not close drops');

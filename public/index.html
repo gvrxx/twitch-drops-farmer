@@ -59,6 +59,30 @@
   .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
   .muted { color: var(--muted); }
+  .stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0 0 14px; padding: 14px 0; }
+  .stats > div { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 1px 12px; padding: 0 8%; }
+  .stats > div + div { border-left: 1px solid var(--line); }
+  .stats svg { grid-row: 1 / 3; width: 38px; height: 38px; padding: 9px; border-radius: 11px;
+    background: var(--accent-soft); stroke: var(--accent); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; fill: none; }
+  .stats div:first-child svg { background: color-mix(in srgb, var(--ok) 13%, transparent); stroke: var(--ok); }
+  .stats div:last-child svg { background: color-mix(in srgb, var(--warn) 13%, transparent); stroke: var(--warn); }
+  .stats dt { display: contents; }
+  .stats dt span { font-size: 13px; color: var(--muted); }
+  .stats dd { margin: 0; font-size: 21px; font-weight: 650; font-variant-numeric: tabular-nums; line-height: 1.25; }
+  .filters { display: flex; flex-wrap: wrap; gap: 5px; margin: 0 0 20px; }
+  .filters button { display: flex; align-items: baseline; gap: 7px; padding: 5px 12px; border-radius: 999px;
+    color: var(--muted); background: transparent; font-size: 13px; font-weight: 550; }
+  .filters button:hover { color: var(--text); }
+  .filters button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
+  .filters span { font-size: 11px; font-variant-numeric: tabular-nums; }
+  .urgent { display: inline-flex; gap: 5px; align-items: center; padding: 1px 7px; border-radius: 6px; font-weight: 600;
+    font-size: 12px; font-variant-numeric: tabular-nums; color: var(--bad); background: color-mix(in srgb, var(--bad) 12%, transparent); }
+  .urgent svg { width: 13px; height: 13px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; }
+  .summary-progress { display: flex; gap: 10px; align-items: center; max-width: 440px; margin-top: 3px; }
+  .summary-progress .bar { flex: 1; background: color-mix(in srgb, var(--muted) 20%, transparent); margin: 0; }
+  .summary-progress strong { font-size: 12px; color: var(--accent); font-variant-numeric: tabular-nums; }
+  .summary-progress.done strong { color: var(--ok); }
+  .summary-progress.done .bar > span { background: var(--ok); }
   .now { display: grid; gap: 12px; }
   .sources { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; font-size: 13px; }
   .sources span { display: inline-flex; gap: 6px; align-items: center; }
@@ -113,6 +137,18 @@
   @media (hover: hover) {
     .game-title button:hover + .status-tip:not([hidden]) { display: block; }
   }
+  .order-hint { color: var(--muted); font-size: 12px; font-weight: 400; }
+  .grip { display: grid; place-items: center; width: 30px; height: 36px; border-radius: 6px; color: var(--muted);
+    cursor: grab; user-select: none; touch-action: none; }
+  .grip::before { content: ''; width: 14px; height: 21px; background: radial-gradient(circle, currentColor 1.5px, transparent 2px) 0 0 / 7px 7px; }
+  .grip:hover { background: var(--bar); color: var(--text); }
+  .game.dragging { opacity: .48; }
+  .game.dragging .grip { cursor: grabbing; }
+  .game.insert-before { box-shadow: 0 -3px var(--accent); }
+  .game.insert-after { box-shadow: 0 3px var(--accent); }
+  .drag-label { position: fixed; z-index: 20; pointer-events: none; transform: translate(-100%, -50%);
+    max-width: 70vw; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--on-accent);
+    background: var(--accent); padding: 6px 12px; border-radius: 8px; box-shadow: 0 5px 16px #0003; font-weight: 600; }
   .game .order { display: flex; align-items: center; gap: 5px; }
   .game .order button:not(.disclosure) { width: 30px; height: 30px; padding: 0; background: transparent; }
   .order button:disabled { opacity: .4; cursor: default; }
@@ -161,6 +197,14 @@
   a { color: var(--accent); }
   .version { font-size: 12px; font-weight: 500; color: var(--muted); text-decoration: none; margin-left: 4px; }
   .version:hover { text-decoration: underline; }
+  @media (max-width: 680px) {
+    .stats { padding: 12px 0; }
+    .stats > div { display: flex; flex-direction: column; justify-content: space-between; gap: 5px; text-align: center; padding: 0 3px; }
+    .stats dt span { font-size: 12px; }
+    .stats dd { font-size: 16px; }
+    .stats svg { padding: 5px; width: 28px; height: 28px; border-radius: 8px; }
+    .filters button { padding: 5px 9px; font-size: 12px; gap: 5px; }
+  }
   @media (max-width: 560px) {
     header { gap: 10px 8px; justify-content: space-between; }
     .stream-actions { width: 100%; }
@@ -172,7 +216,9 @@
     .game input { margin: 0; }
     .kickstart-text { min-width: 0; flex-basis: 100%; }
     .kickstart-actions > * { max-width: 100%; }
+    .order-hint { display: none; }
     .game .order { grid-column: 3; }
+    .grip { width: 32px; }
     .game.expandable > img, .game.expandable > input { grid-row: 1 / 3; }
     .game.expandable > input { grid-column: 1; }
     .game.expandable > img { grid-column: 2; }
@@ -210,6 +256,17 @@
     </div>
   </header>
 
+  <dl class="card stats" aria-label="Farming statistics">
+    <div title="Drops claimed by this app since midnight in your browser’s time zone">
+      <dt><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M5 12v9h14v-9M12 8v13M12 8c0-6-7-7-7-3s7 3 7 3c0-6 7-7 7-3s-7 3-7 3"/></svg><span>Claimed today</span></dt><dd id="today">—</dd>
+    </div>
+    <div title="Total video playback recorded since the start of your saved history">
+      <dt><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>Total watched</span></dt><dd id="watched">—</dd>
+    </div>
+    <div title="Unclaimed drops reported by Twitch for selected games. Public listings are excluded.">
+      <dt><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 9 4-5h10l4 5-9 12L3 9Zm0 0h18m-9 12L8 9l4-5 4 5-4 12"/></svg><span>Rewards left</span></dt><dd id="remaining">—</dd>
+    </div>
+  </dl>
   <section class="card now" id="now"></section>
 
   <div class="games-toolbar">
@@ -227,6 +284,7 @@
       </select>
     </div>
   </div>
+  <div class="filters" id="filters" role="group" aria-label="Filter games"></div>
   <section id="games" aria-label="Games"></section>
 
   <h2>Needs linking <span class="muted" style="text-transform:none;letter-spacing:0">· campaigns that are skipped until you link your game account</span></h2>
@@ -255,13 +313,24 @@
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const safeUrl = (u) => (/^https:\/\//.test(u ?? '') ? esc(u) : '');
   const ago = (t) => { if (!t) return 'never'; const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'just now' : `${m} min ago`; };
-  const left = (iso) => {
-    const ms = Date.parse(iso) - Date.now();
-    if (!(ms > 0)) return '';
-    if (ms < 3.6e6) return `${Math.ceil(ms / 60000)} min left`;
-    const h = ms / 3.6e6;
-    return h > 48 ? `${Math.round(h / 24)} days left` : `${Math.round(h)} h left`;
-  };
+  const day = 86_400_000;
+  function deadline(end, urgentOnly = false) {
+    const ms = (typeof end === 'number' ? end : Date.parse(end)) - Date.now();
+    if (!(ms > 0)) return urgentOnly || !Number.isFinite(ms) ? '' : 'Ended';
+    if (ms >= day) {
+      if (urgentOnly) return '';
+      return ms >= 2 * day ? `${Math.floor(ms / day)} days left` : `${Math.floor(ms / 3.6e6)} h left`;
+    }
+    const minutes = Math.min(1439, Math.ceil(ms / 60000));
+    const h = Math.floor(minutes / 60);
+    const label = ms < 60000 ? '&lt;1 min' : h ? `${h} h ${minutes % 60} min` : `${minutes} min`;
+    return `<span class="urgent" title="Ends ${esc(new Date(end).toLocaleString())}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>${label} left</span>`;
+  }
+
+  function nearestDeadline(camps) {
+    const ends = camps.map((c) => Date.parse(c.endAt)).filter((t) => t > Date.now());
+    return deadline(Math.min(...ends), true);
+  }
 
   async function post(path, body = {}) {
     const res = await fetch('/api/' + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
@@ -283,19 +352,26 @@
 
   // Keep the whole card clickable without turning its nested controls into toggles.
   function toggleCard(e) {
-    if (e.target.closest('button, a, input, label, .status-tip') || window.getSelection()?.isCollapsed === false) return;
+    if (e.target.closest('button, a, input, label, .status-tip, .grip') || window.getSelection()?.isCollapsed === false) return;
     const button = e.target.closest('.expandable')?.querySelector('.disclosure');
     if (button) toggleCollapsed(button.dataset.key);
   }
 
-  // One line standing in for a folded drop list.
+  // The closest personal reward represents watch progress, not the whole catalogue.
+  const trackedDrops = (camps) => camps.flatMap((c) => c.drops).filter((d) => !d.publicOnly);
   function dropSummary(camps, total) {
-    const drops = camps.flatMap((c) => c.drops).filter((d) => !d.publicOnly);
+    const drops = trackedDrops(camps);
     if (!drops.length) return '<div class="summary muted">Awaiting Twitch inventory</div>';
     const claimed = drops.filter((d) => d.claimed).length;
     const tracked = total > drops.length ? 'tracked ' : '';
-    const next = drops.filter((d) => !d.claimed && d.required).sort((a, b) => (b.current / b.required) - (a.current / a.required))[0];
-    return `<div class="summary muted">${claimed} of ${drops.length} ${tracked}drop${drops.length === 1 ? '' : 's'} claimed${next ? ` · Closest: ${esc(next.name)} ${next.current}/${next.required} min` : ''}</div>`;
+    const next = drops.filter((d) => !d.claimed && d.required > 0)
+      .sort((a, b) => (b.current / b.required) - (a.current / a.required))[0];
+    const complete = claimed === drops.length;
+    const percent = complete ? 100 : next ? Math.min(100, Math.floor(100 * (next.current ?? 0) / next.required)) : null;
+    return `<div class="summary muted">${claimed} of ${drops.length} ${tracked}drop${drops.length === 1 ? '' : 's'} claimed${next ? ` · ${esc(next.name)} · ${next.current}/${next.required} min${next.subs ? ` + ${next.subs} sub(s)` : ''}` : ''}
+      ${percent == null ? '' : `<div class="summary-progress${complete ? ' done' : ''}">
+        <div class="bar" role="progressbar" aria-label="${complete ? 'Tracked drops claimed' : esc(next.name) + ' watch time'}" aria-valuenow="${percent}"><span style="width:${percent}%"></span></div>
+        <strong>${percent}%</strong></div>`}</div>`;
   }
 
   // Keep the latest local list until its save has appeared on the event stream.
@@ -377,7 +453,7 @@
     const link = notLinked && c.accountLinkURL
       ? ` <a href="${safeUrl(c.accountLinkURL)}" target="_blank" rel="noopener">Link account</a>` : '';
     return `<div class="campaign${notLinked ? ' linked-no' : ''}">
-      <div><strong>${esc(c.name)}</strong> <span class="muted">· ${left(c.endAt)}${c.allowedChannels ? ` · ${c.allowedChannels} specific channels` : c.restricted ? ' · specific channels only' : ''}</span></div>
+      <div><strong>${esc(c.name)}</strong> <span class="muted">· ${deadline(c.endAt)}${c.allowedChannels ? ` · ${c.allowedChannels} specific channels` : c.restricted ? ' · specific channels only' : ''}</span></div>
       ${notLinked && !linkWarningShown ? `<div class="unlinked-note">Game account not linked. This campaign is skipped.${link}</div>` : link}
       ${c.drops.length ? c.drops.map(dropRow).join('') : c.detailsLoaded ? '' : '<div class="muted">Drop list loads once this game is selected.</div>'}
     </div>`;
@@ -430,6 +506,7 @@
         <a href="https://www.twitch.tv/${encodeURIComponent(w.login)}" target="_blank" rel="noopener">${esc(w.displayName)}</a>
         <span class="muted">${esc(w.gameName ?? '')} · since ${new Date(w.since).toLocaleTimeString()}</span>
         <span class="pill ${w.videoOk ? 'ok' : 'warn'}"><span class="dot"></span>${w.videoOk ? 'Video playing' : 'Video stalled'}</span>
+        ${expandable && collapsed.has('now') ? nearestDeadline(camps) : ''}
         ${expandable ? disclosure('now', 'current stream') : ''}
       </div>${msg}
       ${expandable && collapsed.has('now') ? dropSummary(camps) : camps.map((c) => campaignBlock(c)).join('')}
@@ -438,10 +515,41 @@
 
   const hasCatalog = () => ['ready', 'cached'].includes(state.catalog?.status);
   const hasActive = (g) => g.campaigns.length > 0 || g.listings?.some((c) => !c.upcoming);
+  function isComplete(g) {
+    return g.campaigns.length > 0 && !g.listings?.some((c) => !c.upcoming)
+      && g.campaigns.every((c) => c.drops.length && c.drops.every((d) => d.claimed && !d.publicOnly));
+  }
+  const filters = {
+    All: () => true,
+    Active: hasActive,
+    Upcoming: (g) => g.listings?.some((c) => c.upcoming),
+    Completed: isComplete,
+    Unlinked: (g) => g.campaigns.some((c) => c.accountConnected === false) || g.dormant?.reason === 'Game account not linked',
+  };
+  let filter = 'All';
+  for (const name of Object.keys(filters)) {
+    const button = document.createElement('button');
+    button.innerHTML = `${name}<span aria-hidden="true"></span>`;
+    button.dataset.filter = name;
+    button.onclick = () => {
+      filter = name;
+      renderGames();
+    };
+    $('filters').append(button);
+  }
+  function filterGames() {
+    for (const button of $('filters').children) {
+      const name = button.dataset.filter;
+      button.setAttribute('aria-pressed', name === filter);
+      button.lastElementChild.textContent = state.games.filter(filters[name]).length;
+    }
+    return state.games.filter(filters[filter]);
+  }
+
   const soonestEnd = (g) => Math.min(Infinity, ...g.campaigns.filter((c) => c.farmable).map((c) => Date.parse(c.endAt) || Infinity));
 
   function publicListing(c) {
-    const when = c.upcoming ? 'Starts ' + new Date(c.start).toLocaleString() : left(new Date(c.end).toISOString());
+    const when = c.upcoming ? 'Starts ' + new Date(c.start).toLocaleString() : deadline(c.end);
     return `<div class="campaign"><strong>${esc(c.name)}</strong>
       <span class="muted">· DropsAlerts · ${when}${c.restricted ? ' · specific channels only' : ''}</span>
       ${(c.drops ?? []).map(publicReward).join('')}</div>`;
@@ -479,7 +587,7 @@
       return pill('Farming', 'ok');
     }
     if (g.kickstart) return pill('Verify drops', 'warn');
-    if (!g.dormant) return pill(paused ? 'Paused' : 'Queued');
+    if (!g.dormant) return isComplete(g) ? pill('Complete') : pill(paused ? 'Paused' : 'Queued');
 
     const { reason, nextCheckAt } = g.dormant;
     const [text, tone] = reason === 'Game account not linked' ? ['Not linked', 'bad']
@@ -494,7 +602,8 @@
   }
 
   function renderGames() {
-    if (selectionTimer !== null) return;
+    if (selectionTimer !== null || drag) return;
+    const visible = filterGames();
     $('order').value = state.farmOrder;
     if (!state.games.length) {
       $('games').innerHTML = `<div class="card empty muted">${state.phase === 'login' ? 'Log in to Twitch to load campaigns.' : state.campaignsRefused ? 'Twitch refused to send the campaign list.' : 'No active drop campaigns found yet.'}</div>`;
@@ -503,11 +612,14 @@
     const sel = selectedGames();
     const order = farmingOrder();
     const selected = new Map(sel.map((g, i) => [g.id, i]));
-    const mine = state.games.filter((g) => selected.has(g.id));
-    const others = state.games.filter((g) => !selected.has(g.id));
+    if (!visible.length) {
+      $('games').innerHTML = `<div class="card empty muted">No games match the ${filter} filter.</div>`;
+      return;
+    }
+    const mine = visible.filter((g) => selected.has(g.id)).sort((a, b) => selected.get(a.id) - selected.get(b.id));
+    const others = visible.filter((g) => !selected.has(g.id));
     function gameRow(g, i) {
-      const idx = selected.get(g.id);
-      const on = idx !== undefined;
+      const on = selected.has(g.id);
       const rank = order.findIndex((s) => s.id === g.id);
       const listings = g.listings ?? [];
       const upcoming = listings.filter((c) => c.upcoming).length;
@@ -517,21 +629,22 @@
       const linkWarningShown = g.dormant?.reason === 'Game account not linked'
         && !g.kickstart && g.campaigns.every((c) => c.accountConnected === false);
       const count = [...g.campaigns, ...listings].reduce((n, c) => n + (c.drops?.length ?? 0), 0);
-      const listingSummary = listings.map((c) => c.upcoming ? `${esc(c.name)} starts ${new Date(c.start).toLocaleDateString()}` : `${esc(c.name)} · ${left(new Date(c.end).toISOString())}`).join(' · ');
+      const listingSummary = listings.map((c) => c.upcoming ? `${esc(c.name)} starts ${new Date(c.start).toLocaleDateString()}` : `${esc(c.name)} · ${deadline(c.end)}`).join(' · ');
       const expandable = on && count > 0;
       const folded = expandable && collapsed.has(g.id);
       return `<div class="game${on ? ' card' : ''}${expandable ? ' expandable' : ''}" data-id="${esc(g.id)}">
         <input type="checkbox" ${on ? 'checked' : ''} data-act="toggle" aria-label="Farm ${esc(g.name)}">
         ${g.boxArtURL ? `<img loading="lazy" src="${safeUrl(g.boxArtURL)}" alt="">` : '<img alt="">'}
         <div class="game-info"><div class="game-title"><span class="name">${on ? `${rank + 1}. ` : ''}${esc(g.name)}</span>${on ? gameStatus(g, i) : ''}</div>
-          ${summary ? `<div class="game-meta muted">${summary}${expandable ? ` · ${count} drop${count === 1 ? '' : 's'}` : ''}</div>` : ''}
+          ${summary ? `<div class="game-meta muted">${summary}${expandable ? ` · ${count} drop${count === 1 ? '' : 's'}` : ''}${folded || !on ? nearestDeadline(g.campaigns) : ''}</div>` : ''}
           ${folded && g.campaigns.length ? dropSummary(g.campaigns, count) : ''}
           ${(!on || folded) && listings.length ? `<div class="listing-summary muted">${listingSummary}</div>` : ''}
           ${g.kickstart ? `<div class="kickstart"><div class="kickstart-text"><strong>Possible Drops — verify on Twitch:</strong> streamers tagged <code>DropsEnabled</code> are live. Check Campaigns; if active, watch ${esc(g.kickstart.displayName)} for ~1–2 min in your normal browser, then click <strong>Refresh now</strong>.</div><div class="kickstart-actions"><a class="button" href="https://www.twitch.tv/drops/campaigns" target="_blank" rel="noopener">Check Campaigns</a><a class="button" href="https://www.twitch.tv/${encodeURIComponent(g.kickstart.streamer)}" target="_blank" rel="noopener">Open ${esc(g.kickstart.displayName)}</a><button type="button" data-act="snooze">Snooze 7 days</button></div></div>` : ''}
         </div>
         ${on ? `<div class="order">
-          <button data-act="up" ${idx === 0 ? 'disabled' : ''} aria-label="Higher priority" title="Higher priority">↑</button>
-          <button data-act="down" ${idx === sel.length - 1 ? 'disabled' : ''} aria-label="Lower priority" title="Lower priority">↓</button>
+          ${mine.length > 1 ? '<span class="grip" title="Drag to change priority" aria-hidden="true"></span>' : ''}
+          <button data-act="up" ${i === 0 ? 'disabled' : ''} aria-label="Higher priority" title="Higher priority">↑</button>
+          <button data-act="down" ${i === mine.length - 1 ? 'disabled' : ''} aria-label="Lower priority" title="Lower priority">↓</button>
           ${expandable ? disclosure(g.id, g.name) : ''}
         </div>` : ''}
         ${on && !folded && (g.campaigns.length || listings.length) ? `<div class="campaigns">
@@ -544,12 +657,13 @@
       <h2 class="group-title">
         <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m2 6 2 2 4-4M12 6h10M2 14l2 2 4-4M12 14h10M12 21h10"/></svg>
         Selected games <span class="group-count">${mine.length}</span><span class="rule"></span>
+        ${mine.length > 1 ? `<span class="order-hint">${state.farmOrder === 'ending' ? 'Drag to break deadline ties' : 'Drag to change priority'}</span>` : ''}
       </h2>
       <div class="selected-games">${mine.map(gameRow).join('')}</div>` : '')
       + (others.length ? `
       <h2 class="other-heading"><button class="group-title" data-act="collapse" data-key="others" aria-expanded="${showOthers}">
         <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
-        ${mine.length ? 'Other games' : 'Available games'} <span class="group-count">${others.length}</span><span class="rule"></span>${chevron}
+        ${sel.length ? 'Other games' : 'Available games'} <span class="group-count">${others.length}</span><span class="rule"></span>${chevron}
       </button></h2>
       ${showOthers ? `<div class="card other-games">${others.map(gameRow).join('')}</div>` : ''}` : '');
   }
@@ -575,7 +689,7 @@
       return `<div class="row">
         ${g.boxArtURL ? `<img loading="lazy" src="${safeUrl(g.boxArtURL)}" alt="">` : '<img alt="">'}
         <div><div class="name${sel.has(g.id) ? ' unlinked-note' : ''}">${esc(g.name)}${sel.has(g.id) ? ' <span class="tag">· selected</span>' : ''}</div>
-          <div class="muted">${camps.map((c) => esc(c.name)).join(', ')}${Number.isFinite(ends) ? ` · ${left(new Date(ends).toISOString())}` : ''}</div></div>
+          <div class="muted">${camps.map((c) => esc(c.name)).join(', ')}${Number.isFinite(ends) ? ` · ${deadline(ends)}` : ''}</div></div>
         ${url ? `<a class="button" href="${safeUrl(url)}" target="_blank" rel="noopener">Link account</a>` : '<span class="muted">No link given</span>'}
       </div>`;
     };
@@ -587,11 +701,23 @@
 
   const hours = (m) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`);
 
+  const totalMinutes = (h) => h.watchedMinutes ?? h.watch.reduce((n, w) => n + w.minutes, 0);
+  function renderStats() {
+    const h = state.history;
+    const today = new Date().toDateString();
+    const times = h?.claimTimes ?? h?.claims.map((c) => c.at);
+    $('today').textContent = times?.filter((t) => new Date(t).toDateString() === today).length ?? '—';
+    $('watched').textContent = h ? hours(totalMinutes(h)) : '—';
+    const ids = new Set(selectedGames().map((g) => g.id));
+    const drops = trackedDrops(state.games.filter((g) => ids.has(g.id)).flatMap((g) => g.campaigns));
+    $('remaining').textContent = drops.length || !ids.size ? drops.filter((d) => !d.claimed).length : '—';
+  }
+
   // Drops claimed and time watched, saved across restarts.
   function renderHistory() {
     const h = state.history;
     if (!h) return;
-    const total = h.watch.reduce((n, w) => n + w.minutes, 0);
+    const total = totalMinutes(h);
     const chips = h.watch.length
       ? `<div class="chips"><span class="chip"><strong>${hours(total)}</strong> watched</span>${h.watch.map((w) => `<span class="chip">${esc(w.name)}: ${hours(w.minutes)}</span>`).join('')}</div>`
       : '';
@@ -638,7 +764,7 @@
     (target?.disabled ? section?.querySelector('input') : target)?.focus({ preventScroll: true });
   }
   function render() {
-    preserveFocus(() => { renderStatus(); renderNow(); renderGames(); renderLinking(); renderHistory(); renderLog(); });
+    preserveFocus(() => { renderStatus(); renderStats(); renderNow(); renderGames(); renderLinking(); renderHistory(); renderLog(); });
   }
 
   for (const id of ['now', 'linking', 'history']) {
@@ -648,6 +774,82 @@
       else if (id === 'now') toggleCard(e);
     });
   }
+  // Only permute visible positions. Hidden games retain their priority under a filter.
+  function reorder(rows, from, to) {
+    if (from === to || to < 0 || to >= rows.length || from < 0) return;
+    const sel = selectedGames();
+    const positions = rows.map((row) => sel.findIndex((g) => g.id === row.dataset.id));
+    if (positions.some((pos) => pos < 0)) return;
+    const visible = positions.map((pos) => sel[pos]);
+    visible.splice(to, 0, ...visible.splice(from, 1));
+    positions.forEach((pos, i) => { sel[pos] = visible[i]; });
+    saveGames(sel);
+    preserveFocus(renderGames);
+  }
+
+  // Capture pointers only on the grip. The rest of the card still scrolls on touch.
+  let drag = null;
+  const selectedRows = () => [...$('games').querySelectorAll('.selected-games .game')];
+  $('games').addEventListener('pointerdown', (e) => {
+    const grip = e.target.closest('.grip');
+    if (!grip || drag || !e.isPrimary || e.button !== 0) return;
+    const row = grip.closest('.game');
+    const rows = selectedRows();
+    const from = rows.indexOf(row);
+    const label = document.createElement('div');
+    label.className = 'drag-label';
+    label.textContent = row.querySelector('.name').textContent;
+    label.setAttribute('aria-hidden', 'true');
+    grip.setPointerCapture(e.pointerId);
+    drag = { grip, pointer: e.pointerId, rows, from, to: from, label, start: e.clientY };
+  });
+  function positionDrag() {
+    const { rows, from, label, x, y } = drag;
+    const top = rows[0].getBoundingClientRect().top;
+    const bottom = rows.at(-1).getBoundingClientRect().bottom;
+    const speed = y < 48 && top < 0 ? -12 : y > innerHeight - 48 && bottom > innerHeight ? 12 : 0;
+    if (speed) window.scrollBy(0, speed);
+    let to = rows.findIndex((row) => row.getBoundingClientRect().bottom >= y);
+    if (to < 0) to = rows.length - 1;
+    rows[drag.to].classList.remove('insert-before', 'insert-after');
+    if (to !== from) rows[to].classList.add(to < from ? 'insert-before' : 'insert-after');
+    drag.to = to;
+    label.style.left = `${Math.max(x - 15, label.offsetWidth + 8)}px`;
+    label.style.top = `${y}px`;
+    drag.frame = speed ? requestAnimationFrame(positionDrag) : null;
+  }
+  $('games').addEventListener('pointermove', (e) => {
+    if (e.pointerId !== drag?.pointer) return;
+    if (!drag.label.isConnected) {
+      if (Math.abs(e.clientY - drag.start) < 5) return;
+      drag.rows[drag.from].classList.add('dragging');
+      document.body.append(drag.label);
+    }
+    drag.x = e.clientX;
+    drag.y = e.clientY;
+    cancelAnimationFrame(drag.frame);
+    positionDrag();
+  });
+  function endDrag(save) {
+    if (!drag) return;
+    const { grip, pointer, rows, from, to, label, frame } = drag;
+    drag = null;
+    cancelAnimationFrame(frame);
+    label.remove();
+    if (grip.hasPointerCapture(pointer)) grip.releasePointerCapture(pointer);
+    rows[from].classList.remove('dragging');
+    rows[to].classList.remove('insert-before', 'insert-after');
+    if (save && from !== to) reorder(rows, from, to);
+    else preserveFocus(renderGames);
+  }
+  for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+    $('games').addEventListener(event, (e) => {
+      if (e.pointerId === drag?.pointer) endDrag(event === 'pointerup');
+    });
+  }
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') endDrag(false); });
+  window.addEventListener('blur', () => endDrag(false));
+
   $('order').onchange = (e) => post('order', { order: e.target.value });
   $('games').addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && e.target.dataset.act === 'status') {
@@ -681,12 +883,12 @@
       holdGameRows();
       const game = state.games.find((g) => g.id === id);
       sel = i >= 0 ? sel.filter((g) => g.id !== id) : [...sel, { id, name: game.name, boxArtURL: game.boxArtURL }];
-    } else {
-      const j = act === 'up' ? i - 1 : i + 1;
-      if (i < 0 || j < 0 || j >= sel.length) return;
-      [sel[i], sel[j]] = [sel[j], sel[i]];
+      saveGames(sel);
+    } else if (act === 'up' || act === 'down') {
+      const rows = selectedRows();
+      const from = rows.indexOf(control.closest('.game'));
+      reorder(rows, from, from + (act === 'up' ? -1 : 1));
     }
-    saveGames(sel);
   });
   // ---- game search: games with drops show at once, Twitch's own search follows
   let results = [];
@@ -797,7 +999,10 @@
     render();
   };
   events.onerror = () => { $('status').className = 'pill warn'; $('status').lastElementChild.textContent = 'Disconnected'; };
-  setInterval(() => state && preserveFocus(renderNow), 30000);
+  // Keep deadlines and the local day current even while the farmer is idle.
+  setInterval(() => state && preserveFocus(() => {
+    renderStats(); renderNow(); renderGames(); renderLinking();
+  }), 30000);
 </script>
 </body>
 </html>

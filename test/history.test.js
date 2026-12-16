@@ -26,6 +26,16 @@ test('an unreadable history file starts fresh', () => {
   assert.deepEqual(snap.watch, []);
 });
 
+test('summary counts beyond the 50 visible claims and rounds watch time once', () => {
+  const history = new History(path.join(os.tmpdir(), 'drops-preview-' + process.pid, 'history.json'));
+  history.claims = Array.from({ length: 60 }, (_, i) => ({ at: Date.now() - i * 1000 }));
+  history.watch = { a: { minutes: 0.6 }, b: { minutes: 1.6 } };
+  const snapshot = history.snapshot();
+  assert.equal(snapshot.claims.length, 50);
+  assert.equal(snapshot.claimTimes.length, 60);
+  assert.equal(snapshot.watchedMinutes, 2);
+});
+
 test('kickstart probe, alert, snooze, and completed timestamps persist across restarts', () => {
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'drops-history-')), 'history.json');
   const now = 1_700_000_000_000;

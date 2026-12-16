@@ -266,7 +266,7 @@ docker build -t twitch-drops-farmer /mnt/user/appdata/twitch-drops-farmer-src
 These steps are the same on every system, once you've signed in and started the app as described in your install guide.
 
 1. **Wait for the games list.** The dashboard loads your active campaigns, which can take about a minute. Click **Refresh now** if the list stays empty.
-2. **Pick your games.** Tick the games you want to farm. By default the app farms the campaign that ends soonest first, so nothing runs out while another game is being watched. To set the order yourself, change **Farm first** to **My order (↑↓)** and use the arrows. To add a game that isn't listed, such as one with no event right now, search for it in the box above the list and pick it from the suggestions.
+2. **Pick your games.** Tick the games you want to farm. By default the app farms the campaign that ends soonest first, so nothing runs out while another game is being watched. To set the order yourself, change **Farm first** to **My order (↑↓)** and drag the six-dot handles or use the arrows. To add a game that isn't listed, such as one with no event right now, search for it in the box above the list and pick it from the suggestions.
 3. **Link any game accounts.** Most campaigns need this. The **Needs linking** section lists every campaign waiting for a link, with your selected games first and in red. Click **Link account**, connect your account, then click **Refresh now**. Twitch doesn't award drops for unlinked campaigns, so the farmer skips them.
 
 The farmer now starts on its own. Leave the app's browser running in the Dock or taskbar, because quitting it stops the app.
@@ -303,7 +303,8 @@ The app's browser uses its own profile, so your normal browsers, bookmarks and l
 | --- | --- |
 | **Theme** | The dashboard starts in dark mode. Choose the moon for Dark, the sun for Light or the monitor for System to follow your device. Each browser remembers its own choice. |
 | Checkbox | Choose which games to farm. The number before a selected game is its place in the farming order. |
-| **Farm first** | **The campaign ending soonest** (default) farms the game whose campaign ends first, and the ↑/↓ arrows only break ties. **My order (↑↓)** farms the games in the order you set with the arrows. |
+| **Farm first** | **The campaign ending soonest** (default) uses your order to break deadline ties. **My order (↑↓)** follows your saved priorities. Drag the six-dot handle or use the arrows. Escape cancels a drag. Hidden games keep their positions when you reorder a filtered list. |
+| **Game filters** | **Active** and **Upcoming** show games with current and scheduled campaigns. **Completed** requires all current rewards to be confirmed claimed. **Unlinked** shows games with an account connection issue. Games can match several filters. Choose **All** to clear the filter. Filtering doesn't change which games are farmed. |
 | **Search box** | Finds any Twitch game as you type, including games with no event, and adds the one you pick. Results show whether a game has drops right now. |
 | **Game and stream cards** | Click a selected game or the current stream to expand or collapse its drops. You can also focus the chevron and press Enter or Space. The browser remembers which lists you collapsed. |
 | **Refresh now** | Rechecks Twitch inventory and the current selections. The public catalogue stays on its five-minute schedule. |
@@ -311,6 +312,10 @@ The app's browser uses its own profile, so your normal browsers, bookmarks and l
 | **Auto-claim** | Turns automatic claiming on or off. |
 | **Browser view** | Docker only. Opens the virtual screen, where you sign in and can watch the stream. |
 | **Done signing in** | Docker only, shown while the sign-in window is open. Closes it and starts farming with your saved login. |
+
+**Dashboard statistics** use your browser's local day for **Claimed today** and the full saved history for **Total watched**. **Rewards left** counts unclaimed rewards in Twitch inventory for selected games, including those waiting for account linking. A dash means no personal progress data is available. The totals stay the same when you filter the list.
+
+**Collapsed cards** show the watch time percentage for the closest unclaimed reward. Public listings alone have no personal progress bar. Campaign deadlines turn red with less than 24 hours left. Hover over the countdown to see the local end time.
 
 **Needs linking** lists every active campaign that's skipped because your game account isn't linked. Selected games come first, in red; the button underneath shows the rest. Each row has a **Link account** button. Click **Refresh now** after linking.
 
