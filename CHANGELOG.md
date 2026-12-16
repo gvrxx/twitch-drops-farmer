@@ -2,7 +2,7 @@
 
 Each version is published on the [Releases page](https://github.com/gvrxx/twitch-drops-farmer/releases), with a Docker image tagged the same. The version the app is running shows next to its name on the dashboard.
 
-## Unreleased
+## 1.2.2 (2026-12-16)
 
 - See DropsAlerts connection status, active and upcoming campaign totals, new campaigns today, and the next check countdown.
 - Refresh DropsAlerts manually and expand History to review recent checks and seven days of discoveries. Newly active campaigns have a NEW badge for 24 hours.
