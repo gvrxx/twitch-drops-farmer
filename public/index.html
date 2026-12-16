@@ -103,13 +103,14 @@
   .other-heading .group-count { background: var(--bar); color: var(--muted); }
   .other-heading button:hover, .other-heading button:hover .chevron { color: var(--accent); }
   .other-games { margin-top: 10px; padding: 0; }
-  .game { display: grid; grid-template-columns: auto 84px minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 10px 14px; }
-  .selected-games { display: grid; gap: 10px; }
-  .other-games .game { grid-template-columns: auto 66px minmax(0, 1fr); }
+  .game { display: grid; grid-template-columns: auto 76px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 8px 14px; }
+  .selected-games { display: grid; gap: 9px; }
+  .other-games .game { grid-template-columns: auto 60px minmax(0, 1fr); }
   .other-games .game + .game { border-top: 1px solid var(--line); }
   .game > img { display: block; width: 100%; aspect-ratio: 3 / 4; object-fit: cover; border-radius: 7px; background: var(--bar); }
-  .game-info { overflow-wrap: anywhere; }
-  .game-info .summary, .listing-summary { margin-top: 5px; font-size: 13px; }
+  .game-info { overflow-wrap: anywhere; line-height: 1.35; }
+  .game-info .summary, .listing-summary { margin-top: 3px; font-size: 13px; }
+  .game-info .summary-progress { margin-top: 1px; }
   .selected-games .name { font-size: 16px; }
   .expandable { cursor: pointer; transition: border-color .15s, background-color .15s; }
   @media (hover: hover) {
@@ -124,7 +125,7 @@
   .game-title, .game-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
   .game-title { position: relative; }
   .game .name { font-weight: 600; overflow-wrap: anywhere; }
-  .game-meta { margin-top: 4px; font-size: 13px; }
+  .game-meta { margin-top: 2px; font-size: 13px; }
   .game-title .pill { border: 0; white-space: nowrap; }
   .game-title .pill.neutral { background: var(--bar); color: var(--muted); }
   .game-title .pill.warn { color: #f2cf53; background: rgb(242 207 83 / .14); }
@@ -141,7 +142,7 @@
   .grip { display: grid; place-items: center; width: 30px; height: 36px; border-radius: 6px; color: var(--muted);
     cursor: grab; user-select: none; touch-action: none; }
   .grip::before { content: ''; width: 14px; height: 21px; background: radial-gradient(circle, currentColor 1.5px, transparent 2px) 0 0 / 7px 7px; }
-  .grip:hover { background: var(--bar); color: var(--text); }
+  .grip:hover, .grip:focus-visible { background: var(--bar); color: var(--text); }
   .game.dragging { opacity: .48; }
   .game.dragging .grip { cursor: grabbing; }
   .game.insert-before { box-shadow: 0 -3px var(--accent); }
@@ -150,10 +151,10 @@
     max-width: 70vw; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--on-accent);
     background: var(--accent); padding: 6px 12px; border-radius: 8px; box-shadow: 0 5px 16px #0003; font-weight: 600; }
   .game .order { display: flex; align-items: center; gap: 5px; }
-  .game .order button:not(.disclosure) { width: 30px; height: 30px; padding: 0; background: transparent; }
-  .order button:disabled { opacity: .4; cursor: default; }
   .game input { cursor: pointer; width: 18px; height: 18px; accent-color: var(--accent); }
-  .campaigns { grid-column: 2 / -1; display: grid; gap: 14px; border-top: 1px solid var(--line); padding: 14px 0 4px; overflow-wrap: anywhere; }
+  .campaigns { grid-column: 2 / -1; display: grid; gap: 12px; border-top: 1px solid var(--line); padding: 12px 0 2px; overflow-wrap: anywhere; }
+  .campaigns .drop { margin-top: 4px; grid-template-columns: 26px 1fr 90px; }
+  .campaigns .drop img { width: 26px; height: 26px; }
   .campaign { border-left: 3px solid var(--line); padding-left: 10px; }
   .campaign.linked-no { border-left-color: var(--bad); }
   .drop { display: grid; grid-template-columns: 28px 1fr 90px; gap: 8px; align-items: center; margin-top: 6px; font-size: 13px; }
@@ -212,7 +213,7 @@
     .themes { order: -1; }
     h1 { order: -2; font-size: 18px; }
     .version { font-size: 11px; }
-    .game, .other-games .game { grid-template-columns: auto 60px minmax(0, 1fr); gap: 8px; padding: 10px; }
+    .game, .other-games .game { grid-template-columns: auto 60px minmax(0, 1fr); gap: 6px 8px; padding: 6px 10px; }
     .game input { margin: 0; }
     .kickstart-text { min-width: 0; flex-basis: 100%; }
     .kickstart-actions > * { max-width: 100%; }
@@ -280,7 +281,7 @@
       <label for="order">Farm first:</label>
       <select id="order">
         <option value="ending">The campaign ending soonest</option>
-        <option value="priority">My order (↑↓)</option>
+        <option value="priority">My order</option>
       </select>
     </div>
   </div>
@@ -642,9 +643,9 @@
           ${g.kickstart ? `<div class="kickstart"><div class="kickstart-text"><strong>Possible Drops — verify on Twitch:</strong> streamers tagged <code>DropsEnabled</code> are live. Check Campaigns; if active, watch ${esc(g.kickstart.displayName)} for ~1–2 min in your normal browser, then click <strong>Refresh now</strong>.</div><div class="kickstart-actions"><a class="button" href="https://www.twitch.tv/drops/campaigns" target="_blank" rel="noopener">Check Campaigns</a><a class="button" href="https://www.twitch.tv/${encodeURIComponent(g.kickstart.streamer)}" target="_blank" rel="noopener">Open ${esc(g.kickstart.displayName)}</a><button type="button" data-act="snooze">Snooze 7 days</button></div></div>` : ''}
         </div>
         ${on ? `<div class="order">
-          ${mine.length > 1 ? '<span class="grip" title="Drag to change priority" aria-hidden="true"></span>' : ''}
-          <button data-act="up" ${i === 0 ? 'disabled' : ''} aria-label="Higher priority" title="Higher priority">↑</button>
-          <button data-act="down" ${i === mine.length - 1 ? 'disabled' : ''} aria-label="Lower priority" title="Lower priority">↓</button>
+          ${mine.length > 1 ? `<span class="grip" data-act="reorder" tabindex="0" role="slider" aria-orientation="vertical"
+            aria-label="Priority for ${esc(g.name)}" aria-valuemin="1" aria-valuemax="${mine.length}" aria-valuenow="${mine.length - i}"
+            aria-valuetext="Position ${i + 1} of ${mine.length}" title="Drag or use the up and down keys to reorder"></span>` : ''}
           ${expandable ? disclosure(g.id, g.name) : ''}
         </div>` : ''}
         ${on && !folded && (g.campaigns.length || listings.length) ? `<div class="campaigns">
@@ -852,6 +853,15 @@
 
   $('order').onchange = (e) => post('order', { order: e.target.value });
   $('games').addEventListener('keydown', (e) => {
+    if (e.target.dataset.act === 'reorder' && !drag) {
+      const rows = selectedRows();
+      const from = rows.indexOf(e.target.closest('.game'));
+      const moves = { ArrowUp: from - 1, ArrowDown: from + 1, Home: rows.length - 1, End: 0 };
+      if (Object.hasOwn(moves, e.key)) {
+        e.preventDefault();
+        reorder(rows, from, moves[e.key]);
+      }
+    }
     if (e.key === 'Escape' && e.target.dataset.act === 'status') {
       e.target.nextElementSibling.hidden = true;
     }
@@ -877,17 +887,11 @@
     const id = e.target.closest('.game')?.dataset.id;
     if (!act || !id) return;
     if (act === 'snooze') return post('snoozegame', { gameId: id });
-    let sel = selectedGames();
-    const i = sel.findIndex((g) => g.id === id);
     if (act === 'toggle') {
       holdGameRows();
+      const sel = selectedGames();
       const game = state.games.find((g) => g.id === id);
-      sel = i >= 0 ? sel.filter((g) => g.id !== id) : [...sel, { id, name: game.name, boxArtURL: game.boxArtURL }];
-      saveGames(sel);
-    } else if (act === 'up' || act === 'down') {
-      const rows = selectedRows();
-      const from = rows.indexOf(control.closest('.game'));
-      reorder(rows, from, from + (act === 'up' ? -1 : 1));
+      saveGames(sel.some((g) => g.id === id) ? sel.filter((g) => g.id !== id) : [...sel, { id, name: game.name, boxArtURL: game.boxArtURL }]);
     }
   });
   // ---- game search: games with drops show at once, Twitch's own search follows

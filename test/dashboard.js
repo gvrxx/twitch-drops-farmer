@@ -241,8 +241,14 @@ try {
   const phoneCard = page.locator('.game[data-id="2"]');
   await phoneCard.locator(':scope > img').click();
   if (await beta.getAttribute('aria-expanded') !== 'false') throw new Error('Phone poster did not close drops');
-  await phoneCard.getByRole('button', { name: 'Higher priority' }).click();
-  if (await beta.getAttribute('aria-expanded') !== 'false') throw new Error('Priority button expanded drops');
+  if (await page.locator('.order button:not(.disclosure)').count()) throw new Error('Priority buttons still present');
+  const priority = phoneCard.getByRole('slider', { name: 'Priority for Beta' });
+  await priority.press('ArrowUp');
+  if (await page.evaluate(() => window.gameWrites.at(-1).join() !== '2,1,3')) throw new Error('Keyboard priority move failed');
+  if (!await priority.evaluate((el) => document.activeElement === el)) throw new Error('Handle lost focus after moving');
+  await page.keyboard.press('ArrowDown');
+  if (await page.evaluate(() => window.gameWrites.at(-1).join() !== '1,2,3')) throw new Error('Keyboard priority restore failed');
+  if (await beta.getAttribute('aria-expanded') !== 'false') throw new Error('Reordering expanded drops');
   if (await page.locator('#games').evaluate((el) => el.scrollWidth > el.clientWidth)) throw new Error('Games overflow on phone');
   console.log('Dashboard checks passed.');
 } finally {
