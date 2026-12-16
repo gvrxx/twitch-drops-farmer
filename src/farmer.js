@@ -16,6 +16,9 @@ export class Farmer {
   watching = null; // { login, displayName, gameId, campaignIds, since, stallSince, progressAtStart, lastVideoTime, badChecks, reloaded }
   lastCampaignRefresh = 0;
   lastInventoryRefresh = 0;
+  inventoryError = false;
+  #inventoryAttempt = 0;
+  #usingCatalog = false;
   dormant = new Map(); // gameId -> { reason, nextCheckAt } for selected games with nothing to farm
   kickstarts = new Map(); // gameId -> { streamer, displayName, viewers, detectedAt }
   probing = null; // { gameId, login, displayName, viewers, startedAt }
@@ -28,7 +31,8 @@ export class Farmer {
   #gameLookups = []; // names waiting to be resolved in the helper tab
   #unclaimed = null; // ids of drops known to be unclaimed at the last inventory check
 
-  constructor({ browser, store, config, log, loginHint, onChange, onGameFound, onClaim = () => {}, onWatch = () => {}, kickstartState = null, onKickstartNeeded = () => {}, onAutoStarted = () => {} }) {
+  constructor({ browser, store, catalog = null, config, log, loginHint, onChange, onGameFound, onClaim = () => {}, onWatch = () => {}, kickstartState = null, onKickstartNeeded = () => {}, onAutoStarted = () => {} }) {
+    this.catalog = catalog;
     this.loginHint = loginHint;
     this.onGameFound = onGameFound;
     this.onClaim = onClaim; // (drop, campaign) for each newly claimed drop
@@ -88,7 +92,7 @@ export class Farmer {
         const offline = /ERR_NETWORK_CHANGED|ERR_INTERNET_DISCONNECTED|ERR_NAME_NOT_RESOLVED|ERR_CONNECTION_|Timeout \d+ms exceeded/.test(err.message);
         if (offline) this.log("Couldn't reach Twitch (computer asleep or connection down). Retrying in 30 seconds.", 'warn');
         else this.log(`Error: ${err.message}`, 'error');
-        this.watching = null;
+        if (this.watching || this.probing) await this.#stopWatching().catch(() => {});
         this.probing = null;
         await this.#sleep(30_000);
       }
@@ -140,7 +144,10 @@ export class Farmer {
       await this.#stopWatching();
       if (this.kickstarts.size > 0) {
         this.#setPhase('idle', `Drops streams are live for ${this.kickstarts.size} selected game${this.kickstarts.size === 1 ? '' : 's'} — kickstart in your normal browser, then click Refresh now.`);
-        await this.#sleep(this.config.campaignRefreshMinutes * MIN);
+        await this.#sleep((this.#usingCatalog ? 5 : this.config.campaignRefreshMinutes) * MIN);
+      } else if (this.#usingCatalog) {
+        this.#setPhase('idle', 'No active campaigns confirmed in Twitch inventory. Checking again in 5 minutes.');
+        await this.#sleep(5 * MIN);
       } else if (this.campaignsRefused) {
         this.#setPhase('blocked', `Twitch is refusing to send your drop campaigns to this browser (failed integrity check), so nothing can be farmed. Trying again in ${this.config.campaignRefreshMinutes} minutes.`);
         await this.#sleep(this.config.campaignRefreshMinutes * MIN);
@@ -239,37 +246,88 @@ export class Farmer {
   // Returns { forced, campaignsChecked }.
   async #refreshIfDue() {
     const now = Date.now();
+    const usingCatalog = !!this.catalog?.listings(now).length;
+    const sourceChanged = usingCatalog !== this.#usingCatalog;
+    this.#usingCatalog = usingCatalog;
     const dormantUntil = !this.probing && this.#allDormant() ? this.#nextDormantCheck() : null;
-    if (dormantUntil && now < dormantUntil && !this.#forceRefresh && !this.#claimPending) return { forced: false, campaignsChecked: false };
-    const force = this.#forceRefresh || dormantUntil != null;
+    if (dormantUntil && now < dormantUntil && !sourceChanged && !this.#forceRefresh && !this.#claimPending) {
+      return { forced: false, campaignsChecked: false };
+    }
+    const force = this.#forceRefresh || dormantUntil != null || sourceChanged;
     this.#forceRefresh = false;
     let campaignsChecked = false;
 
-    if (force || now - this.lastCampaignRefresh > this.config.campaignRefreshMinutes * MIN) {
-      this.#setPhase('refreshing', 'Loading drop campaigns…');
+    if (usingCatalog) {
+      // The independent catalogue poll supplies discovery. Never request Twitch's
+      // full list here, including on manual refresh or while using the cache.
+      this.campaignsRefused = false;
+      campaignsChecked = force || this.catalog.checkedAt !== this.lastCampaignRefresh;
+      this.lastCampaignRefresh = this.catalog.checkedAt;
+    } else if (force || now - this.lastCampaignRefresh >= this.config.campaignRefreshMinutes * MIN) {
+      this.#setPhase('refreshing', 'Checking the Twitch campaign list…');
       const since = Date.now();
-      await this.browser.loadCampaigns(this.config.games.map((g) => g.name));
+      try {
+        await this.browser.loadCampaigns(this.config.games.map((g) => g.name));
+        this.#noteRefusal(this.store.campaignsRefusedSince(since));
+        this.log(`Loaded ${this.store.campaigns.size} campaigns.`, this.store.campaigns.size ? 'info' : 'warn');
+      } catch (err) {
+        if (this.browser.closed) throw err;
+        this.log('Twitch campaign list unavailable. Continuing with inventory.', 'warn');
+      }
       this.lastCampaignRefresh = Date.now();
       campaignsChecked = true;
-      this.#noteRefusal(this.store.campaignsRefusedSince(since));
-      this.log(`Loaded ${this.store.campaigns.size} campaigns.`, this.store.campaigns.size ? 'info' : 'warn');
     }
-    if (force || this.#claimPending || now - this.lastInventoryRefresh >= this.config.inventoryRefreshMinutes * MIN) {
+    if (force || this.#claimPending || now - this.#inventoryAttempt >= this.config.inventoryRefreshMinutes * MIN) {
       this.#claimPending = false;
       this.#setPhase('refreshing', 'Checking your drops inventory…');
       let clicked = 0;
-      if (this.config.autoClaim) clicked = await this.browser.claimAll();
-      else await this.browser.loadInventory();
-      this.lastInventoryRefresh = Date.now();
-      // Named claims are logged through onClaim; this covers any it couldn't match.
-      const named = this.#recordClaims();
-      if (clicked > named) this.log(`Claimed ${clicked} drop${clicked > 1 ? 's' : ''}.`, 'success');
+      try {
+        if (this.config.autoClaim) clicked = await this.browser.claimAll();
+        else await this.browser.loadInventory();
+      } catch (err) {
+        this.inventoryError = true;
+        this.#claimPending = true;
+        throw err;
+      }
+      this.#inventoryAttempt = Date.now();
+      if (this.browser.inventoryConfirmed === false) {
+        if (!this.inventoryError) this.log('Twitch inventory did not load. Keeping the last confirmed progress.', 'warn');
+        this.inventoryError = true;
+      } else {
+        this.inventoryError = false;
+        this.lastInventoryRefresh = this.#inventoryAttempt;
+        const named = this.#recordClaims();
+        if (clicked > named) this.log(`Claimed ${clicked} drop${clicked > 1 ? 's' : ''}.`, 'success');
+      }
     }
     if (this.phase === 'refreshing') this.#setPhase(this.watching ? 'watching' : 'searching');
     return { forced: force, campaignsChecked };
   }
 
-  // Manages 10-minute auto-start probes and kickstart alerts when Twitch refuses /drops/campaigns.
+  // The public list can narrow the existing trial stream check, but only
+  // inventory confirms a start. Ignore upcoming, expired and paid-only rewards.
+  #candidates(gameId, now) {
+    if (!this.#usingCatalog) return null;
+    return this.catalog.listings(now).filter((c) => {
+      if (c.gameId !== gameId || c.start > now || c.end <= now) return false;
+      const known = this.store.campaigns.get(c.id);
+      if (known && (this.store.isActive(known, now) || ['EXPIRED', 'DISABLED'].includes(known.status))) return false;
+      return c.drops.some((d) => !d.subs && d.minutes > 0 && (d.start ?? c.start) <= now &&
+        Math.min(d.end ?? c.end, c.end) - now >= d.minutes * MIN);
+    });
+  }
+
+  #allowed(candidates, login) {
+    return !candidates || candidates.some((c) => !c.restricted || c.channels.includes(login.toLowerCase()));
+  }
+
+  async #trialStreams(gameId) {
+    const candidates = this.#candidates(gameId, Date.now());
+    if (candidates?.length === 0) return [];
+    return (await this.browser.findStreams(gameId)).filter((s) => !this.#isBad(s.login) && this.#allowed(candidates, s.login));
+  }
+
+  // Manages 10-minute auto-start probes and kickstart alerts for unconfirmed games.
   async #reconcileKickstarts(campaignsChecked) {
     const now = Date.now();
     const selected = new Set(this.config.games.map((g) => g.id));
@@ -294,6 +352,9 @@ export class Farmer {
           campaignName: camp?.name,
           streamer: p.login,
         });
+      } else if (!this.#allowed(this.#candidates(p.gameId, now), p.login)) {
+        this.probing = null;
+        await this.#stopWatching();
       } else if (now - p.startedAt >= PROBE_MAX_MS) {
         this.probing = null;
         await this.#stopWatching();
@@ -302,19 +363,22 @@ export class Farmer {
       }
     }
 
-    // If Twitch stopped refusing the campaigns list, clear any stale kickstart alerts or probes.
-    if (!this.campaignsRefused) {
+    // A successful full Twitch list makes unconfirmed-game hints unnecessary.
+    if (!this.#usingCatalog && !this.campaignsRefused) {
       this.kickstarts.clear();
       this.probing = null;
       return;
     }
 
-    // Clear kickstart state for any game that now has an active campaign in Inventory.
+    const knownGames = new Set([...this.store.campaigns.values()]
+      .filter((c) => this.store.isActive(c, now)).map((c) => c.gameId));
+    const farmableGames = new Set(this.config.games
+      .filter((g) => this.store.farmableCampaigns(g.id, now).length).map((g) => g.id));
     for (const g of this.config.games) {
-      const hasAnyActive = [...this.store.campaigns.values()].some((c) => c.gameId === g.id && this.store.isActive(c, now));
-      if (!hasAnyActive) continue;
+      if (!farmableGames.has(g.id) && (this.#usingCatalog
+        ? this.#candidates(g.id, now).length > 0 : !knownGames.has(g.id))) continue;
       this.kickstarts.delete(g.id);
-      if (this.store.farmableCampaigns(g.id, now).length > 0) {
+      if (farmableGames.has(g.id)) {
         const ks = this.kickstartState?.getKickstartState(g.id);
         if (ks && (ks.alertedAt || ks.probedAt || ks.snoozedUntil)) this.kickstartState.clearKickstartState(g.id);
       }
@@ -322,18 +386,17 @@ export class Farmer {
 
     if (!campaignsChecked || this.config.games.length === 0) return;
 
-    const hasFarmable = this.config.games.some((g) => this.store.farmableCampaigns(g.id, now).length > 0);
+    const hasFarmable = farmableGames.size > 0;
     for (const g of this.config.games) {
-      if (this.probing?.gameId === g.id) continue;
-      // Skip games that already have any active campaign visible in store.
-      const hasAnyActive = [...this.store.campaigns.values()].some((c) => c.gameId === g.id && this.store.isActive(c, now));
-      if (hasAnyActive) continue;
+      if (this.probing?.gameId === g.id || farmableGames.has(g.id)) continue;
+      // A completed campaign for this game doesn't rule out a different public event.
+      if (!this.#usingCatalog && knownGames.has(g.id)) continue;
       const ks = this.kickstartState?.getKickstartState(g.id) ?? {};
-      if ((ks.snoozedUntil && ks.snoozedUntil > now) || (ks.completedUntil && ks.completedUntil > now)) {
+      if ((ks.snoozedUntil && ks.snoozedUntil > now) || (!this.#usingCatalog && ks.completedUntil > now)) {
         this.kickstarts.delete(g.id);
         continue;
       }
-      const streams = (await this.browser.findStreams(g.id)).filter((s) => !this.#isBad(s.login));
+      const streams = await this.#trialStreams(g.id);
       if (streams.length === 0) {
         this.kickstarts.delete(g.id);
         continue;
@@ -401,7 +464,7 @@ export class Farmer {
     // If the probed stream raided, switched games, or went offline, fail over instead of re-watching it.
     if (this.probing && (!this.watching || this.#isBad(p.login))) {
       if (!this.#isBad(p.login)) this.#markBad(p.login, 15, `${p.displayName} stopped streaming ${this.#gameName(p.gameId)}`);
-      const next = (await this.browser.findStreams(p.gameId)).filter((s) => !this.#isBad(s.login))[0];
+      const [next] = await this.#trialStreams(p.gameId);
       if (next) {
         this.probing = { ...p, login: next.login, displayName: next.displayName ?? next.login, viewers: next.viewers ?? 0 };
         this.log(`Switching probe for ${this.#gameName(p.gameId)} to ${this.probing.displayName}.`);
@@ -414,7 +477,7 @@ export class Farmer {
   // Logs only when the refusal starts or stops, not on every retry.
   #noteRefusal(refused) {
     if (refused && !this.campaignsRefused) {
-      this.log("Twitch refused the full drop campaigns list (failed integrity check). Only campaigns your inventory shows as started can be farmed; new ones can't be found.", 'warn');
+      this.log("Twitch refused the full drop campaigns list (failed integrity check). Checking your inventory for confirmed progress.", 'warn');
     } else if (!refused && this.campaignsRefused) {
       this.log('Twitch is sending drop campaigns again.', 'success');
     }
@@ -438,14 +501,18 @@ export class Farmer {
         continue;
       }
       if (entry && !forced && now < entry.nextCheckAt) continue;
-      const start = this.store.nextCampaignStart(id, now);
+      const starts = this.catalog?.listings(now)
+        .filter((c) => c.gameId === id && c.start > now).map((c) => c.start) ?? [];
+      const start = Math.min(this.store.nextCampaignStart(id, now) ?? Infinity, ...starts);
       let reason = this.store.dormantReason(id, now);
       // With the list refused, "no event" only means none is visible to us. Check
       // again at each campaign reload, so a lifted block is noticed quickly.
       const blind = this.campaignsRefused && reason === 'No active event';
       if (blind) reason = "Can't see its campaigns (Twitch is blocking the list)";
-      const recheck = blind ? this.config.campaignRefreshMinutes * MIN : DORMANT_RECHECK_MS;
-      const nextCheckAt = Math.min(now + recheck, start ? start + CAMPAIGN_START_GRACE_MS : Infinity);
+      const unconfirmed = this.#candidates(id, now)?.length > 0;
+      if (unconfirmed) reason = 'Awaiting Twitch inventory';
+      const recheck = unconfirmed ? 5 * MIN : blind ? this.config.campaignRefreshMinutes * MIN : DORMANT_RECHECK_MS;
+      const nextCheckAt = Math.min(now + recheck, start + CAMPAIGN_START_GRACE_MS);
       this.dormant.set(id, { reason, nextCheckAt });
       // Rechecks that change nothing stay quiet; the dashboard shows the next check time.
       if (entry?.reason !== reason) this.log(`${this.#gameName(id)} is dormant (${reason}). Next check: ${formatTime(nextCheckAt)}.`);
@@ -465,7 +532,8 @@ export class Farmer {
         if (!d.claimed || !this.#unclaimed.has(d.id)) continue;
         const camp = this.store.campaigns.get(d.campaignId);
         this.onClaim(d, camp);
-        if (camp?.gameId && this.store.campaignDrops(camp).length > 0 && this.store.pendingDrops(camp).length === 0) {
+        const rewards = camp?.gameId ? this.store.campaignDrops(camp) : [];
+        if (rewards.length && rewards.every((drop) => drop.claimed || (drop.required != null && drop.current >= drop.required))) {
           this.kickstartState?.markCompleted(camp.gameId, Date.parse(camp.endAt));
         }
         reported++;
@@ -516,7 +584,7 @@ export class Farmer {
 
       // Allow-listed campaigns often use small channels that don't make the
       // directory's first page, so check a few of them directly.
-      const listed = [...new Set(campaigns.filter((c) => c.allow?.enabled).flatMap((c) => c.allow.channels))]
+      const listed = [...new Set(campaigns.map((c) => this.store.channelRule(c)).filter((rule) => rule?.enabled).flatMap((rule) => rule.channels))]
         .filter((login) => !this.#isBad(login))
         .slice(0, MAX_ALLOWLIST_PROBES);
       for (const login of listed) {
@@ -629,8 +697,8 @@ export class Farmer {
   }
 
   async #stopWatching() {
-    if (!this.watching) return;
-    this.log(`Stopped watching ${this.watching.displayName}.`);
+    // A redirect or a bad channel may have cleared the target while the tab still plays.
+    if (this.watching) this.log(`Stopped watching ${this.watching.displayName}.`);
     this.watching = null;
     await this.browser.stopWatching();
   }

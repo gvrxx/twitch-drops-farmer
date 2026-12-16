@@ -2,6 +2,27 @@
 
 Each version is published on the [Releases page](https://github.com/gvrxx/twitch-drops-farmer/releases), with a Docker image tagged the same. The version the app is running shows next to its name on the dashboard.
 
+## 1.2.0 (2026-12-16)
+
+### Campaign discovery
+
+- Discover active and upcoming campaigns through DropsAlerts every five minutes. While the public catalogue or a usable cache is available, the app skips the full Twitch campaign page that can fail integrity checks.
+- See separate indicators for DropsAlerts and Twitch inventory. Rewards are matched by drop ID, and Twitch still confirms personal progress and claims.
+- Enable optional Discord notifications for new campaigns on selected games with `DISCORD_NOTIFY_CAMPAIGNS=true`.
+
+### Dashboard
+
+- See today's claims, total watch time and remaining tracked rewards. Filter games by active, upcoming, completed or unlinked status.
+- Click compact game cards to expand drops. Collapsed cards show progress toward the closest reward. Deadlines under 24 hours are highlighted.
+- Drag the six-dot handles to set priorities, or focus a handle and use the Up and Down keys. In deadline mode, custom priorities break ties.
+- Choose Dark, Light or System. The dashboard starts in dark mode and remembers your choice in each browser.
+
+### Fixes and upgrading
+
+- Stop playback when a channel redirects, changes category or fails and there is no replacement.
+- Preserve rapid game selections and keyboard focus across updates. Skip unfinishable campaigns in the displayed farming order and distinguish missed deadlines from earned rewards.
+- On Unraid, keep your existing `/data` mapping. DropsAlerts is enabled by default and needs no API key or new port. Set `DROPS_ALERTS=false` to use Twitch alone.
+
 ## 1.1.2 (2026-12-01)
 
 - **Claimed drop progress bars:** Claimed drops now render a full (100% green) progress bar even when Twitch no longer reports watched minutes for completed drops.

@@ -10,7 +10,7 @@ const until = async (check) => {
 };
 
 // A browser stand-in where the campaigns page shows whatever `listing` holds.
-function setup({ listing, games = [{ id: 'g1', name: 'Quiet Game' }], streams = [], playerReloadHours = 4, farmOrder, onClaim, onKickstartNeeded, onAutoStarted, kickstartState, refuse = false, prepare = () => {} }) {
+function setup({ catalog, listing, games = [{ id: 'g1', name: 'Quiet Game' }], streams = [], playerReloadHours = 4, farmOrder, onClaim, onKickstartNeeded, onAutoStarted, kickstartState, refuse = false, prepare = () => {} }) {
   const store = new Store();
   const browser = new EventEmitter();
   const calls = { campaigns: 0, reloads: 0, findStreams: 0 };
@@ -50,7 +50,7 @@ function setup({ listing, games = [{ id: 'g1', name: 'Quiet Game' }], streams = 
     },
   });
   const config = { games, autoClaim: true, inventoryRefreshMinutes: 5, campaignRefreshMinutes: 30, playerReloadHours, farmOrder };
-  const farmer = new Farmer({ browser, store, config, log: (m) => process.env.DEBUG_FARMER && console.log('LOG', new Date().toISOString(), m), onChange: () => {}, onGameFound: () => {}, onClaim, onKickstartNeeded, onAutoStarted, kickstartState });
+  const farmer = new Farmer({ catalog, browser, store, config, log: (m) => process.env.DEBUG_FARMER && console.log('LOG', new Date().toISOString(), m), onChange: () => {}, onGameFound: () => {}, onClaim, onKickstartNeeded, onAutoStarted, kickstartState });
   const stop = async () => {
     browser.closed = true;
     farmer.wake();
@@ -498,4 +498,123 @@ test('pausing during a 10-minute probe aborts the probe without firing a false k
   assert.equal(alerts.length, 0);
   assert.equal(ks.getKickstartState('g1').probedAt, undefined);
   await stop();
+});
+
+for (const reason of ['raid', 'category switch', 'player error']) {
+  test(`stops playback after ${reason} with no replacement, even if subsequently paused`, async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
+    let playing = false;
+    const { farmer, stop } = setup({
+      listing: [event], streams: [stream],
+      prepare(browser) {
+        browser.watch = async () => { playing = true; };
+        browser.stopWatching = async () => { playing = false; };
+        browser.playerHealth = async () => {
+          browser.findStreams = async () => [];
+          if (reason === 'player error') throw new Error('test player failure');
+          return reason === 'raid' ? { login: 'other' } : { login: stream.login, gameHref: '/directory/category/other', gameText: 'Other' };
+        };
+      },
+    });
+    try {
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.ok(playing);
+      await advance(t, 0.5);
+      assert.equal(playing, false);
+      farmer.setPaused(true);
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.equal(farmer.phase, 'paused');
+      assert.equal(playing, false);
+    } finally { await stop(); }
+  });
+}
+
+const publicEvent = { id: 'c1', gameId: 'g1', start: 0, end: Infinity, drops: [{ id: 'd', minutes: 60 }] };
+
+test('usable catalogue skips Twitch list on startup and refresh and still checks inventory', async () => {
+  let checks = 0;
+  let listings = [publicEvent];
+  const { farmer, calls, stop } = setup({
+    catalog: { listings: () => listings }, listing: [event], streams: [stream],
+    prepare(browser) {
+      browser.claimAll = async () => { checks++; return 0; };
+    },
+  });
+  try {
+    await until(() => farmer.phase === 'watching');
+    assert.equal(calls.campaigns, 0);
+    assert.equal(farmer.probing.gameId, 'g1');
+    assert.equal(farmer.campaignsRefused, false);
+    farmer.wake({ refresh: true });
+    await until(() => checks === 2);
+    assert.equal(calls.campaigns, 0);
+    listings = [];
+    farmer.wake({ refresh: true });
+    await until(() => calls.campaigns === 1);
+    listings = [publicEvent];
+    farmer.wake({ refresh: true });
+    await until(() => checks === 4);
+    assert.equal(calls.campaigns, 1);
+  } finally { await stop(); }
+});
+
+test('public upcoming, subscription-only and unrelated entries do not start a stream', async () => {
+  const catalog = { listings: () => [
+    { ...publicEvent, start: Date.now() + 60000 },
+    { ...publicEvent, drops: [{ minutes: 0, subs: 1 }] },
+    { ...publicEvent, gameId: 'other' },
+  ] };
+  const { farmer, calls, stop } = setup({ catalog, listing: [], streams: [stream] });
+  try {
+    await until(() => farmer.phase === 'idle' || farmer.phase === 'dormant');
+    assert.equal(farmer.probing, null);
+    assert.equal(calls.findStreams, 0);
+    assert.equal(calls.campaigns, 0);
+  } finally { await stop(); }
+});
+
+test('unconfirmed inventory does not advance the last successful check', async () => {
+  const { farmer, browser, stop } = setup({
+    listing: [event], streams: [stream],
+    prepare(b) { b.inventoryConfirmed = false; },
+  });
+  try {
+    await until(() => farmer.phase === 'watching');
+    assert.equal(farmer.inventoryError, true);
+    assert.equal(farmer.lastInventoryRefresh, 0);
+    browser.inventoryConfirmed = true;
+    farmer.wake({ refresh: true });
+    await until(() => farmer.lastInventoryRefresh > 0);
+    assert.equal(farmer.inventoryError, false);
+  } finally { await stop(); }
+});
+
+test('a different campaign on the same game can start, respecting channel restrictions', async () => {
+  const catalog = { listings: () => [{ ...publicEvent, id: 'new', restricted: true, channels: ['allowed'] }] };
+  const ks = memKickstartState();
+  ks.markCompleted('g1', Date.now() + 60_000);
+  const completed = { ...event, timeBasedDrops: [{ id: 'done', requiredMinutesWatched: 1, self: { isClaimed: true } }] };
+  const { farmer, stop } = setup({
+    catalog, listing: [], kickstartState: ks, streams: [stream, { login: 'allowed', viewers: 2 }],
+    prepare(browser) { browser.inventory = { data: { currentUser: { inventory: { dropCampaignsInProgress: [completed] } } } }; },
+  });
+  try {
+    await until(() => farmer.phase === 'watching');
+    assert.equal(farmer.probing.login, 'allowed');
+  } finally { await stop(); }
+});
+
+test('Twitch fallback list navigation failure does not block inventory or playback', async () => {
+  const { farmer, stop } = setup({
+    catalog: { listings: () => [] }, listing: [], streams: [stream],
+    prepare(browser) {
+      browser.loadCampaigns = async () => { throw new Error('test network error'); };
+      browser.inventory = { data: { currentUser: { inventory: { dropCampaignsInProgress: [event] } } } };
+    },
+  });
+  try {
+    await until(() => farmer.phase === 'watching');
+    assert.equal(farmer.watching.gameId, 'g1');
+    assert.ok(farmer.lastInventoryRefresh);
+  } finally { await stop(); }
 });

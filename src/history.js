@@ -94,6 +94,10 @@ export class History {
       .map(([gameId, w]) => ({ gameId, name: w.name, minutes: Math.round(w.minutes) }))
       .filter((w) => w.minutes > 0)
       .sort((a, b) => b.minutes - a.minutes);
-    return { since: this.since, claims: this.claims.slice(0, 50), claimCount: this.claims.length, watch };
+    // Let each dashboard count its own local day, even on a different timezone
+    // from Docker. Keep the larger claim records out of the event stream.
+    const claimTimes = this.claims.map((c) => c.at).filter(Number.isFinite);
+    const watchedMinutes = Math.round(Object.values(this.watch).reduce((n, w) => n + w.minutes, 0));
+    return { since: this.since, claims: this.claims.slice(0, 50), claimCount: this.claims.length, claimTimes, watch, watchedMinutes };
   }
 }

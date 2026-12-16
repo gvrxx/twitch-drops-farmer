@@ -2,7 +2,7 @@
 
 Earns Twitch Drops for the games you pick. It plays one eligible stream at a time in a real browser window (muted, 160p), moves to a new channel when a stream ends, raids away or changes game, and claims finished drops for you. You control it from a dashboard in your web browser.
 
-> **Partly blocked (since Nov 14, 2026):** Twitch refuses to send the full drop campaigns list to automated browsers ("failed integrity check"), while the same page works in a normal browser. The app still farms campaigns your inventory shows as started, with their progress and claims, but it can't find campaigns you haven't started. It doesn't try to get around Twitch's check. A yellow note on the dashboard shows while the block lasts. See the [project history](docs/PROJECT-HISTORY.md#paused).
+> **Campaign discovery** uses the [DropsAlerts catalogue](https://dropsalerts.com/docs) by default. It refreshes every five minutes. Twitch inventory supplies personal progress and claims.
 
 > **Account risk:** automating watch time is against Twitch's Terms of Service. This tool keeps close to normal viewing (one real stream, no spoofed requests), but your account is still at risk. Use it at your own discretion.
 
@@ -29,7 +29,7 @@ Earns Twitch Drops for the games you pick. It plays one eligible stream at a tim
 
 ## Project status
 
-**Partly blocked:** Twitch currently refuses the full campaign list in automated browsers, so only campaigns already started in your inventory can be farmed (see the note at the top).
+The dashboard shows the catalogue and Twitch inventory separately. A public campaign can appear before you have started it. Check Twitch for your account’s eligibility and progress. See [campaign discovery](#campaign-discovery).
 
 The full cycle worked on macOS with a real Twitch account: sign in, find a stream, earn minutes, and claim a drop. It also runs on Unraid with Docker. Windows needs more testing. See the [project history](docs/PROJECT-HISTORY.md) for details.
 
@@ -39,7 +39,7 @@ The full cycle worked on macOS with a real Twitch account: sign in, find a strea
 | Reading campaigns, drop lists and progress | Works on macOS |
 | Finding live Drops streams and playing them muted at 160p | Works on macOS |
 | Earning watch time and auto-claiming drops | Works on macOS |
-| Dormant mode and adding games with no event | Works on macOS. A full 24-hour wait is covered by automated tests, not waited out live. |
+| Dormant mode and adding games with no event | Automated tests simulate the three-day recheck. |
 | Windows | Starts and reaches sign-in in automated tests. Not tried with a real account. |
 | Docker | Runs on Unraid from the published image (Nov 21, 2026): signing in through the browser view, farming a started campaign, claiming drops, the WebUI link and one-click updates all work. |
 | Stream reload for long runs | Works on macOS |
@@ -183,7 +183,7 @@ Sign in with Google Chrome or Chromium installed on your system. Stop the app, r
 
 ## Install on Unraid (Docker)
 
-> **Works on Unraid**, with the same limit as everywhere while Twitch blocks the full campaign list: only campaigns already started in your inventory are farmed (see the note at the top).
+> On Unraid, DropsAlerts discovery uses the existing appdata volume. No new port, login or API key is required. See [campaign discovery](#campaign-discovery).
 
 The container runs Chrome on a virtual screen, so Unraid doesn't need a monitor. It uses two ports:
 
@@ -254,7 +254,9 @@ docker build -t twitch-drops-farmer /mnt/user/appdata/twitch-drops-farmer-src
 | `ALLOWED_HOSTS` | none with `docker run`, `tower,tower.local` with Compose | Hostnames you use to reach the dashboard. IP addresses always work. |
 | `ENABLE_BROWSER_VIEW` | `true` | Set to `false` to switch off port 6080. |
 | `TZ` | `Etc/UTC` in Compose | Timezone for log timestamps. |
-| `DISCORD_WEBHOOK_URL` | none | Optional Discord channel webhook URL (`https://discord.com/api/webhooks/...`). Sends notifications when a probe auto-starts a campaign and when drops are claimed. |
+| `DROPS_ALERTS` | `true` | Set to `false` to disable public discovery and use only Twitch. |
+| `DISCORD_NOTIFY_CAMPAIGNS` | `false` | Set to `true` for newly active DropsAlerts campaigns on selected games. Requires a webhook. |
+| `DISCORD_WEBHOOK_URL` | none | Optional Discord webhook URL for auto-starts, claims and enabled alerts. |
 | `DISCORD_NOTIFY_CLAIMS` | `true` | Set to `false` to skip claimed-drop Discord pings. |
 | `DISCORD_NOTIFY_KICKSTART` | `false` | Set to `true` to also send Discord pings for unverified `?filter=drops` kickstart hints (off by default because some streamers leave the `DropsEnabled` tag on without an active campaign). |
 | `DATA_PATH` | `/mnt/user/appdata/twitch-drops-farmer` | Compose only. Where settings and the browser profile are kept. |
@@ -264,7 +266,7 @@ docker build -t twitch-drops-farmer /mnt/user/appdata/twitch-drops-farmer-src
 These steps are the same on every system, once you've signed in and started the app as described in your install guide.
 
 1. **Wait for the games list.** The dashboard loads your active campaigns, which can take about a minute. Click **Refresh now** if the list stays empty.
-2. **Pick your games.** Tick the games you want to farm. By default the app farms the campaign that ends soonest first, so nothing runs out while another game is being watched. To set the order yourself, change **Farm first** to **My order (↑↓)** and use the arrows. To add a game that isn't listed, such as one with no event right now, search for it in the box above the list and pick it from the suggestions.
+2. **Pick your games.** Tick the games you want to farm. By default the app farms the campaign that ends soonest first, so nothing runs out while another game is being watched. To set the order yourself, change **Farm first** to **My order** and drag the six-dot handles. To add a game that isn't listed, such as one with no event right now, search for it in the box above the list and pick it from the suggestions.
 3. **Link any game accounts.** Most campaigns need this. The **Needs linking** section lists every campaign waiting for a link, with your selected games first and in red. Click **Link account**, connect your account, then click **Refresh now**. Twitch doesn't award drops for unlinked campaigns, so the farmer skips them.
 
 The farmer now starts on its own. Leave the app's browser running in the Dock or taskbar, because quitting it stops the app.
@@ -293,20 +295,27 @@ The app's browser uses its own profile, so your normal browsers, bookmarks and l
 | **Farming** | Watching a stream. The channel and drop progress are shown below. |
 | **Idle** | A selected game has drops, but no eligible stream is live. It checks again every 5 minutes. |
 | **Dormant** | None of your selected games have drops to earn. See [Dormant mode](#dormant-mode). |
-| **Blocked by Twitch** | Twitch refused to send your drop campaigns to the app's browser ("failed integrity check"). Nothing can be farmed. The app tries again every 30 minutes. See [Troubleshooting](#troubleshooting). |
+| **Awaiting Twitch progress** | The catalogue has loaded. Check your Twitch inventory for a started campaign. |
+| **Blocked by Twitch** | Twitch declined the full list and no public catalogue or started campaigns are available. |
 | **Paused** | You paused it. |
 
 | Control | What it does |
 | --- | --- |
+| **Theme** | The dashboard starts in dark mode. Choose the moon for Dark, the sun for Light or the monitor for System to follow your device. Each browser remembers its own choice. |
 | Checkbox | Choose which games to farm. The number before a selected game is its place in the farming order. |
-| **Farm first** | **The campaign ending soonest** (default) farms the game whose campaign ends first, and the ↑/↓ arrows only break ties. **My order (↑↓)** farms the games in the order you set with the arrows. |
+| **Farm first** | **The campaign ending soonest** (default) uses your order to break deadline ties. **My order** follows your saved priorities. Drag the six-dot handle or focus it and use the Up and Down keys. Escape cancels a drag. Hidden games keep their positions when you reorder a filtered list. |
+| **Game filters** | **Active** and **Upcoming** show games with current and scheduled campaigns. **Completed** requires all current rewards to be confirmed claimed. **Unlinked** shows games with an account connection issue. Games can match several filters. Choose **All** to clear the filter. Filtering doesn't change which games are farmed. |
 | **Search box** | Finds any Twitch game as you type, including games with no event, and adds the one you pick. Results show whether a game has drops right now. |
-| **Hide drops / Show drops** | Folds a game's drop list, or the one under the stream you're watching, into a one-line summary. Your choice is remembered in that browser. |
-| **Refresh now** | Reloads campaigns and inventory immediately. |
+| **Game and stream cards** | Click a selected game or the current stream to expand or collapse its drops. You can also focus the chevron and press Enter or Space. The browser remembers which lists you collapsed. |
+| **Refresh now** | Rechecks Twitch inventory and the current selections. The public catalogue stays on its five-minute schedule. |
 | **Pause / Resume** | Stops or restarts watching. The app stays open. |
 | **Auto-claim** | Turns automatic claiming on or off. |
 | **Browser view** | Docker only. Opens the virtual screen, where you sign in and can watch the stream. |
 | **Done signing in** | Docker only, shown while the sign-in window is open. Closes it and starts farming with your saved login. |
+
+**Dashboard statistics** use your browser's local day for **Claimed today** and the full saved history for **Total watched**. **Rewards left** counts unclaimed rewards in Twitch inventory for selected games, including those waiting for account linking. A dash means no personal progress data is available. The totals stay the same when you filter the list.
+
+**Collapsed cards** show the watch time percentage for the closest unclaimed reward. Public listings alone have no personal progress bar. Campaign deadlines turn red with less than 24 hours left. Hover over the countdown to see the local end time.
 
 **Needs linking** lists every active campaign that's skipped because your game account isn't linked. Selected games come first, in red; the button underneath shows the rest. Each row has a **Link account** button. Click **Refresh now** after linking.
 
@@ -314,18 +323,34 @@ The app's browser uses its own profile, so your normal browsers, bookmarks and l
 
 **Activity** at the bottom shows what the app has been doing. Check it first if something looks wrong. It's also written to `activity.log` in the project folder (the data folder on Docker), so the last 200 lines are still there after a restart, and you can open the file to see what happened while you were away. Past 1 MB it's moved to `activity.old.log` and a new file starts.
 
+### Campaign discovery
+
+The dashboard lists active campaigns and upcoming start dates in local time. Select a game to see its reward artwork, watch times, subscription requirements and any channel restrictions. Click the **Other games** heading to collapse or expand the rest of the catalogue.
+
+Every five minutes the server requests the same public [DropsAlerts feed](https://dropsalerts.com/docs) for everyone. It sends no Twitch login, cookies, account ID or game selections. The service sees the server’s public IP address. No API key is required. Set `DROPS_ALERTS=false` to use Twitch alone.
+
+The server matches campaigns by game and campaign ID, then matches individual rewards by drop ID. It keeps entries that appear in only one source. A reward marked **Catalogue** shows public requirements while personal progress is unknown. Twitch supplies watched minutes, account links and claims. Check [Twitch campaigns](https://www.twitch.tv/drops/campaigns) and [inventory](https://www.twitch.tv/drops/inventory) if a listing stays unconfirmed.
+
+The **DropsAlerts** indicator shows the last catalogue update or cache age. **Twitch inventory** shows when Twitch last returned inventory data. A failed check leaves the previous progress visible. While the catalogue or a usable cache is available, the app skips the full Twitch campaign page, including on manual refresh. If discovery is disabled or no usable catalogue remains, it falls back to Twitch’s campaign page.
+
+On Unraid, the cache lives in `/data/dropsalerts.json` in the existing appdata volume. It survives container restarts. During an outage, the dashboard marks the list as cached, hides expired campaigns and drops the public list after 24 hours. Twitch checks continue independently. The app respects the provider’s retry interval.
+
+Optional Discord campaign alerts cover newly active listings for games already selected. The first successful scan establishes a baseline without sending alerts. Later scans group new campaigns into one message. In an existing Unraid container, add the variable `DISCORD_NOTIFY_CAMPAIGNS` with value `true` to enable it alongside your configured webhook.
+
 ## Dormant mode
 
-You can leave a game selected even when it has no event. A selected game goes dormant when there's nothing to earn, and the dashboard shows the reason and the next check time:
+You can leave a game selected even when it has no event. A selected game goes dormant when there's nothing to earn, and a yellow **Dormant** or red **Not linked** badge appears beside its name. Hover over the badge, tap it or focus it with the keyboard to see the reason and next check time. A green **Farming** badge marks the game currently being watched.
 
 | Reason | What to do |
 | --- | --- |
 | **No active event** | Nothing. It wakes when an event starts. |
 | **All drops earned** | Nothing. It wakes when a new event starts. |
-| **Can't see its campaigns** | Nothing. Twitch is blocking the campaign list, so the app can't tell whether there's an event. It checks again every 30 minutes. |
+| **Not enough time left** | The remaining watch requirement exceeds the time left. The app skips the campaign. |
+| **Awaiting Twitch inventory** | A public campaign is available. The app checks Twitch for progress again in five minutes. |
+| **Can't see its campaigns** | The Twitch fallback list is unavailable. The app will retry. |
 | **Game account not linked** | Click **Link account**, then **Refresh now**. |
 
-- **Other games keep going.** If another selected game has drops, the app keeps farming that one. Dormant games are skipped, and the app notices a new event for them at its regular 30-minute campaign check.
+- **Other games keep going.** A new public campaign for a selected game wakes the idle farmer on the next catalogue update.
 - **When every selected game is dormant,** the app stops watching and leaves Twitch's pages. It rechecks every 3 days.
 - **Announced events are caught early.** If Twitch lists an upcoming event for a game, the app checks 5 minutes after it starts instead of waiting out the 3 days.
 - **Check right away** with **Refresh now**.
@@ -409,8 +434,9 @@ To update on Windows or macOS, download the new version's ZIP from its release a
 | --- | --- |
 | "Node.js 20 or newer is required" | Install Node.js, close the terminal, and try again. On Windows, sign out and back in if it still isn't found. |
 | Twitch says your browser isn't supported at login | Twitch refuses logins in automated browsers. Stop the app, run `login.bat` or `bash login.command`, sign in there, then start the app again. |
-| A yellow note says Twitch refused the full campaign list, but it's still farming | The same block, but your inventory still lists campaigns you've already started, so the app keeps farming those. Campaigns you haven't started won't be found. |
-| App says **Blocked by Twitch**, or loads 0 campaigns | Twitch is refusing to send the drop campaigns list to the app's browser. Its anti-bot check ("failed integrity check") flags automated browsers. Open https://www.twitch.tv/drops/campaigns in your normal browser. If campaigns show there, the block is aimed at automated browsers and the app can't farm until Twitch lifts it. If they're missing there too, it's a Twitch problem that should clear on its own. The app doesn't try to get around this check. |
+| Twitch inventory unavailable | The latest inventory check failed. The dashboard keeps the last confirmed progress. Check sign-in and click **Refresh now**. |
+| DropsAlerts unavailable | Check that the container can reach `https://dropsalerts.com` over HTTPS. Look in Activity for a timeout or HTTP status. The app retries automatically. |
+| App says **Blocked by Twitch** or **Awaiting Twitch progress** | Verify eligibility on [Twitch](https://www.twitch.tv/drops/campaigns). After progress appears in [Inventory](https://www.twitch.tv/drops/inventory), click **Refresh now**. |
 | App says **Login needed** | The saved login is missing or expired. Stop the app and run the sign-in step again. If that doesn't help, delete `browser-profile` and repeat it. |
 | Install or Chromium download fails | Check your connection, delete the `node_modules` folder if it exists, and run the start script again. |
 | Dashboard doesn't open | Go to http://127.0.0.1:8411 yourself. |
@@ -455,7 +481,7 @@ These commands don't open the dashboard, so go to http://127.0.0.1:8411 yourself
 | `port` | `8411` | Dashboard port. The `PORT` environment variable overrides it. |
 | `autoClaim` | `true` | Claim finished drops automatically. |
 | `inventoryRefreshMinutes` | `5` | How often to check progress and claim drops. |
-| `campaignRefreshMinutes` | `30` | How often to reload the campaign list. |
+| `campaignRefreshMinutes` | `30` | Routine interval for the Twitch fallback list. DropsAlerts has an independent five-minute schedule. |
 | `playerReloadHours` | `4` | How often to reload the stream to free up memory. `0` turns it off. |
 | `farmOrder` | `"ending"` | `"ending"` farms the campaign that ends soonest first; `"priority"` follows your game order. Also set from the dashboard's **Farm first** menu. |
 | `minimizeBrowser` | `true` | Start the app's browser minimized. Set to `false` to keep it on screen. Docker always keeps it on screen. |
@@ -464,7 +490,7 @@ These commands don't open the dashboard, so go to http://127.0.0.1:8411 yourself
 ## How it works
 
 - **Signing in:** you log in yourself in a normal browser window, with no automation attached. The app doesn't try to hide that it's automated; it reuses the login saved in its profile.
-- **Campaigns and progress:** the farmer opens your Drops Campaigns and Inventory pages in a background tab and reads the data the site loads there. It never calls Twitch's private API itself. That tab blocks video, so it never counts as a second viewer.
+- **Campaigns and progress.** The server fetches public listings from DropsAlerts. A background browser tab reads the Twitch inventory page for account-specific data. The full Twitch campaigns page is a fallback. The helper tab blocks video so it never counts as a second viewer.
 - **Choosing a game:** among your selected games with something left to earn, it picks the one whose campaign ends soonest, or the top one in **My order** mode. Drops that can no longer be finished before they expire are ignored.
 - **Choosing a stream:** for that game, it searches the game's directory using the "Drops enabled" filter. If a campaign only counts specific channels, it picks one of those.
 - **Watching:** every 30 seconds it checks that the video is moving and the stream is still in the right category. A stuck player is reloaded once, and after that the channel is skipped for 15 minutes. After 25 minutes with no progress, the channel is skipped for an hour.
@@ -513,6 +539,6 @@ npm test
 npm run smoke
 ```
 
-`npm test` runs the unit tests for the parser and dormant mode. `npm run smoke` starts the app with a throwaway profile and checks that it reaches the login step.
+`npm test` runs offline unit tests. After installing Playwright Chromium, run `node test/dashboard.js` to test the dashboard with simulated server events. `npm run smoke` uses a throwaway profile and checks that the app reaches the login step.
 
-CI runs both on macOS, Windows and Linux on every push. It also builds the Docker image and checks that the container reaches the login step and that the sign-in window opens and reopens.
+CI runs all three checks on macOS, Windows and Linux on every push. It also builds the Docker image and checks that the container reaches the login step and that the sign-in window opens and reopens.

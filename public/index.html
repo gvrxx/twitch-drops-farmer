@@ -5,27 +5,51 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Drops Farmer</title>
 <link rel="icon" href="/icon.png">
+<script>
+  // Resolve the palette before first paint, even if storage is unavailable.
+  const systemDark = window.matchMedia?.('(prefers-color-scheme: dark)');
+  let theme = 'dark';
+  try {
+    const saved = localStorage.getItem('dashboardTheme');
+    if (['dark', 'light', 'system'].includes(saved)) theme = saved;
+  } catch {}
+  function applyTheme() {
+    document.documentElement.dataset.theme = theme === 'system' ? (systemDark?.matches ? 'dark' : 'light') : theme;
+  }
+  applyTheme();
+  systemDark?.addEventListener('change', applyTheme);
+</script>
 <style>
   :root {
-    --bg: #f6f5f8; --panel: #ffffff; --text: #18161d; --muted: #6b6775; --line: #e4e1ea;
-    --accent: #7c4dff; --accent-soft: #efe9ff; --ok: #1f9d55; --warn: #c27c0e; --bad: #d64545;
-    --bar: #ece9f2;
+    color-scheme: dark;
+    --bg: #111015; --panel: #1b1a21; --text: #ecebf0; --muted: #a39fae; --line: #2c2a34;
+    --accent: #a68bff; --accent-soft: #2a2340; --ok: #4ccb84; --warn: #e3a84a; --bad: #f37575;
+    --bar: #2a2833; --on-accent: #1b103a;
   }
-  @media (prefers-color-scheme: dark) {
-    :root { --bg: #111015; --panel: #1b1a21; --text: #ecebf0; --muted: #9a96a6; --line: #2c2a34;
-      --accent: #a68bff; --accent-soft: #2a2340; --ok: #4ccb84; --warn: #e3a84a; --bad: #ef6b6b; --bar: #2a2833; }
+  :root[data-theme="light"] {
+    color-scheme: light;
+    --bg: #f6f5f8; --panel: #ffffff; --text: #18161d; --muted: #65616f; --line: #e4e1ea;
+    --accent: #6737d5; --accent-soft: #efe9ff; --ok: #136c3a; --warn: #825400; --bad: #b3202e;
+    --bar: #ece9f2; --on-accent: #fff;
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
   main { max-width: 980px; margin: 0 auto; padding: 24px 16px 48px; }
   header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 20px; }
-  h1 { font-size: 20px; margin: 0; flex: 1; }
+  .stream-actions { display: flex; gap: 8px; }
+  h1 { font-size: 20px; margin: 0; flex: 1; white-space: nowrap; }
+  .themes { display: flex; padding: 3px; border: 1px solid var(--line); background: var(--panel); border-radius: 10px; }
+  .themes button { display: grid; place-items: center; padding: 0; width: 32px; height: 30px;
+    background: transparent; color: var(--muted); border: 0; border-radius: 7px; }
+  .themes button:hover { color: var(--text); background: var(--bar); }
+  .themes button[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); }
+  .themes svg { width: 17px; height: 17px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
   h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 28px 0 10px; }
   button { font: inherit; border: 1px solid var(--line); background: var(--panel); color: var(--text); border-radius: 8px; padding: 6px 12px; cursor: pointer; }
   button:hover, a.button:hover { border-color: var(--accent); }
   a.button { font: inherit; border: 1px solid var(--line); background: var(--panel); color: var(--text); border-radius: 8px; padding: 6px 12px; text-decoration: none; }
   a.button[hidden] { display: none; }
-  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
   .pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-weight: 600; font-size: 12px; }
   .pill.ok { color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
   .pill.warn { color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent); }
@@ -35,18 +59,102 @@
   .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
   .muted { color: var(--muted); }
+  .stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0 0 14px; padding: 14px 0; }
+  .stats > div { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 1px 12px; padding: 0 8%; }
+  .stats > div + div { border-left: 1px solid var(--line); }
+  .stats svg { grid-row: 1 / 3; width: 38px; height: 38px; padding: 9px; border-radius: 11px;
+    background: var(--accent-soft); stroke: var(--accent); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; fill: none; }
+  .stats div:first-child svg { background: color-mix(in srgb, var(--ok) 13%, transparent); stroke: var(--ok); }
+  .stats div:last-child svg { background: color-mix(in srgb, var(--warn) 13%, transparent); stroke: var(--warn); }
+  .stats dt { display: contents; }
+  .stats dt span { font-size: 13px; color: var(--muted); }
+  .stats dd { margin: 0; font-size: 21px; font-weight: 650; font-variant-numeric: tabular-nums; line-height: 1.25; }
+  .filters { display: flex; flex-wrap: wrap; gap: 5px; margin: 0 0 20px; }
+  .filters button { display: flex; align-items: baseline; gap: 7px; padding: 5px 12px; border-radius: 999px;
+    color: var(--muted); background: transparent; font-size: 13px; font-weight: 550; }
+  .filters button:hover { color: var(--text); }
+  .filters button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
+  .filters span { font-size: 11px; font-variant-numeric: tabular-nums; }
+  .urgent { display: inline-flex; gap: 5px; align-items: center; padding: 1px 7px; border-radius: 6px; font-weight: 600;
+    font-size: 12px; font-variant-numeric: tabular-nums; color: var(--bad); background: color-mix(in srgb, var(--bad) 12%, transparent); }
+  .urgent svg { width: 13px; height: 13px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; }
+  .summary-progress { display: flex; gap: 10px; align-items: center; max-width: 440px; margin-top: 3px; }
+  .summary-progress .bar { flex: 1; background: color-mix(in srgb, var(--muted) 20%, transparent); margin: 0; }
+  .summary-progress strong { font-size: 12px; color: var(--accent); font-variant-numeric: tabular-nums; }
+  .summary-progress.done strong { color: var(--ok); }
+  .summary-progress.done .bar > span { background: var(--ok); }
   .now { display: grid; gap: 12px; }
+  .sources { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; font-size: 13px; }
+  .sources span { display: inline-flex; gap: 6px; align-items: center; }
+  .sources a { color: inherit; text-underline-offset: 3px; }
+  .sources .ok { color: var(--ok); }
+  .sources .warn { color: var(--warn); }
   .now-head { display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; }
   .now-head a { font-size: 18px; font-weight: 600; color: var(--text); }
-  .game { display: grid; grid-template-columns: auto 48px 1fr auto; gap: 12px; align-items: center; padding: 12px 16px; }
-  .game + .game { border-top: 1px solid var(--line); }
-  .divider { padding: 18px 16px 8px; border-top: 3px solid var(--line); font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
-  .game img { width: 48px; height: 64px; object-fit: cover; border-radius: 4px; background: var(--bar); }
-  .game .name { font-weight: 600; }
-  .game .order { display: flex; gap: 4px; }
-  .game .order button { padding: 2px 8px; }
-  .game input { width: 18px; height: 18px; accent-color: var(--accent); }
-  .campaigns { grid-column: 2 / -1; display: grid; gap: 10px; }
+  .games-toolbar { display: flex; flex-wrap: wrap; gap: 10px 18px; margin: 24px 0 16px; }
+  .group-title { display: flex; align-items: center; gap: 9px; color: var(--text); font-size: 15px;
+    text-transform: none; font-weight: 650; letter-spacing: normal; margin: 0 0 12px; }
+  .group-title svg { width: 18px; height: 18px; color: var(--accent); }
+  .group-count { padding: 2px 8px; border-radius: 999px; font-size: 12px; background: var(--accent-soft); color: var(--accent); }
+  .rule { flex: 1; height: 1px; background: var(--line); margin-left: 5px; }
+  .other-heading { margin: 0; }
+  .selected-games + .other-heading { margin-top: 24px; }
+  .other-heading button { width: 100%; margin: 0; padding: 5px 0; background: transparent; border: 0; }
+  .other-heading .group-count { background: var(--bar); color: var(--muted); }
+  .other-heading button:hover, .other-heading button:hover .chevron { color: var(--accent); }
+  .other-games { margin-top: 10px; padding: 0; }
+  .game { display: grid; grid-template-columns: auto 76px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 8px 14px; }
+  .selected-games { display: grid; gap: 9px; }
+  .other-games .game { grid-template-columns: auto 60px minmax(0, 1fr); }
+  .other-games .game + .game { border-top: 1px solid var(--line); }
+  .game > img { display: block; width: 100%; aspect-ratio: 3 / 4; object-fit: cover; border-radius: 7px; background: var(--bar); }
+  .game-info { overflow-wrap: anywhere; line-height: 1.35; }
+  .game-info .summary, .listing-summary { margin-top: 3px; font-size: 13px; }
+  .game-info .summary-progress { margin-top: 1px; }
+  .selected-games .name { font-size: 16px; }
+  .expandable { cursor: pointer; transition: border-color .15s, background-color .15s; }
+  @media (hover: hover) {
+    .expandable:hover { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); background: color-mix(in srgb, var(--accent) 4%, var(--panel)); }
+  }
+  .expandable:hover .chevron { color: var(--accent); }
+  .disclosure { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; background: transparent; }
+  .chevron { width: 9px; height: 9px; border: solid currentColor; border-width: 0 2px 2px 0; color: var(--muted);
+    margin: -4px 5px 0; transform: rotate(45deg); }
+  [aria-expanded="true"] > .chevron { transform: rotate(225deg); margin-top: 4px; }
+  .now-head .disclosure { align-self: center; margin-left: auto; }
+  .game-title, .game-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
+  .game-title { position: relative; }
+  .game .name { font-weight: 600; overflow-wrap: anywhere; }
+  .game-meta { margin-top: 2px; font-size: 13px; }
+  .game-title .pill { border: 0; white-space: nowrap; }
+  .game-title .pill.neutral { background: var(--bar); color: var(--muted); }
+  .game-title .pill.warn { color: #f2cf53; background: rgb(242 207 83 / .14); }
+  [data-theme="light"] .game-title .pill.warn { color: #806000; background: #fff3bd; }
+  [data-theme="light"] .game-title .warn .dot { background: #e8ba18; }
+  .status-tip { display: none; position: absolute; z-index: 4; left: 0; top: calc(100% + 5px);
+    width: max-content; max-width: 100%; padding: 8px 12px; font-size: 13px; border-radius: 8px;
+    background: var(--panel); border: 1px solid var(--line); box-shadow: 0 4px 16px rgb(0 0 0 / .2); }
+  .game-title button:focus + .status-tip:not([hidden]) { display: block; }
+  @media (hover: hover) {
+    .game-title button:hover + .status-tip:not([hidden]) { display: block; }
+  }
+  .order-hint { color: var(--muted); font-size: 12px; font-weight: 400; }
+  .grip { display: grid; place-items: center; width: 30px; height: 36px; border-radius: 6px; color: var(--muted);
+    cursor: grab; user-select: none; touch-action: none; }
+  .grip::before { content: ''; width: 14px; height: 21px; background: radial-gradient(circle, currentColor 1.5px, transparent 2px) 0 0 / 7px 7px; }
+  .grip:hover, .grip:focus-visible { background: var(--bar); color: var(--text); }
+  .game.dragging { opacity: .48; }
+  .game.dragging .grip { cursor: grabbing; }
+  .game.insert-before { box-shadow: 0 -3px var(--accent); }
+  .game.insert-after { box-shadow: 0 3px var(--accent); }
+  .drag-label { position: fixed; z-index: 20; pointer-events: none; transform: translate(-100%, -50%);
+    max-width: 70vw; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--on-accent);
+    background: var(--accent); padding: 6px 12px; border-radius: 8px; box-shadow: 0 5px 16px #0003; font-weight: 600; }
+  .game .order { display: flex; align-items: center; gap: 5px; }
+  .game input { cursor: pointer; width: 18px; height: 18px; accent-color: var(--accent); }
+  .campaigns { grid-column: 2 / -1; display: grid; gap: 12px; border-top: 1px solid var(--line); padding: 12px 0 2px; overflow-wrap: anywhere; }
+  .campaigns .drop { margin-top: 4px; grid-template-columns: 26px 1fr 90px; }
+  .campaigns .drop img { width: 26px; height: 26px; }
   .campaign { border-left: 3px solid var(--line); padding-left: 10px; }
   .campaign.linked-no { border-left-color: var(--bad); }
   .drop { display: grid; grid-template-columns: 28px 1fr 90px; gap: 8px; align-items: center; margin-top: 6px; font-size: 13px; }
@@ -58,7 +166,7 @@
   .log { font: 12px/1.6 ui-monospace, Menlo, monospace; max-height: 260px; overflow: auto; }
   .log .warn { color: var(--warn); } .log .error { color: var(--bad); } .log .success { color: var(--ok); }
   .empty { padding: 24px 16px; text-align: center; }
-  .add-game { position: relative; display: flex; gap: 8px; margin-bottom: 10px; }
+  .add-game { position: relative; flex: 1 1 310px; min-width: 0; display: flex; gap: 8px; margin: 0; }
   .add-game input { flex: 1; min-width: 0; font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
   .suggest { position: absolute; z-index: 5; top: calc(100% + 4px); left: 0; right: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgb(0 0 0 / .18); overflow: hidden; }
   .suggest[hidden] { display: none; }
@@ -69,15 +177,13 @@
   .suggest img { width: 27px; height: 36px; object-fit: cover; border-radius: 3px; background: var(--bar); flex: none; }
   .suggest .tag { margin-left: auto; font-size: 12px; color: var(--muted); }
   .suggest .note { padding: 8px 10px; font-size: 13px; }
-  .fold { padding: 2px 8px; font-size: 12px; color: var(--muted); }
   .summary { font-size: 13px; }
-  .dormant { color: var(--warn); }
-  .dormant.unlinked, .unlinked-note { color: var(--bad); }
+  .unlinked-note { color: var(--bad); }
   .kickstart { margin-top: 8px; padding: 8px 10px; border-left: 3px solid var(--warn); background: color-mix(in srgb, var(--warn) 10%, transparent); border-radius: 6px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 13px; }
   .kickstart-text { flex: 1; min-width: 180px; }
   .kickstart-actions { display: flex; gap: 6px; flex-wrap: wrap; }
   label.toggle { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
-  .order-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; font-size: 13px; }
+  .order-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 13px; }
   select { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; }
   .row { display: grid; grid-template-columns: 36px 1fr auto; gap: 12px; align-items: center; padding: 10px 16px; }
   .row + .row, .row + .more, .more + .row { border-top: 1px solid var(--line); }
@@ -92,10 +198,36 @@
   a { color: var(--accent); }
   .version { font-size: 12px; font-weight: 500; color: var(--muted); text-decoration: none; margin-left: 4px; }
   .version:hover { text-decoration: underline; }
+  @media (max-width: 680px) {
+    .stats { padding: 12px 0; }
+    .stats > div { display: flex; flex-direction: column; justify-content: space-between; gap: 5px; text-align: center; padding: 0 3px; }
+    .stats dt span { font-size: 12px; }
+    .stats dd { font-size: 16px; }
+    .stats svg { padding: 5px; width: 28px; height: 28px; border-radius: 8px; }
+    .filters button { padding: 5px 9px; font-size: 12px; gap: 5px; }
+  }
   @media (max-width: 560px) {
-    .game { grid-template-columns: auto 40px 1fr; }
-    .game .order { grid-column: 2 / -1; }
-    .game img { width: 40px; height: 54px; }
+    header { gap: 10px 8px; justify-content: space-between; }
+    .stream-actions { width: 100%; }
+    .stream-actions button { flex: 1; }
+    .themes { order: -1; }
+    h1 { order: -2; font-size: 18px; }
+    .version { font-size: 11px; }
+    .game, .other-games .game { grid-template-columns: auto 60px minmax(0, 1fr); gap: 6px 8px; padding: 6px 10px; }
+    .game input { margin: 0; }
+    .kickstart-text { min-width: 0; flex-basis: 100%; }
+    .kickstart-actions > * { max-width: 100%; }
+    .order-hint { display: none; }
+    .game .order { grid-column: 3; }
+    .grip { width: 32px; }
+    .game.expandable > img, .game.expandable > input { grid-row: 1 / 3; }
+    .game.expandable > input { grid-column: 1; }
+    .game.expandable > img { grid-column: 2; }
+    .game .order .disclosure { margin-left: auto; }
+    .game .campaigns { grid-column: 1 / -1; }
+    .game-title .pill { white-space: normal; text-align: left; }
+    .selected-games .name { font-size: 15px; }
+    .order-row select { max-width: 100%; }
   }
 </style>
 </head>
@@ -108,27 +240,53 @@
     <a id="view" class="button" target="_blank" rel="noopener" hidden>Browser view</a>
     <button id="signindone" hidden>Done signing in</button>
     <button id="testwebhook" hidden>Test Discord</button>
-    <button id="refresh">Refresh now</button>
-    <button id="pause" class="primary">Pause</button>
+    <div class="stream-actions">
+      <button id="refresh">Refresh now</button>
+      <button id="pause" class="primary">Pause</button>
+    </div>
+    <div id="themes" class="themes" role="group" aria-label="Dashboard theme">
+      <button data-theme-choice="dark" aria-label="Dark theme" title="Dark theme">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10Z"/></svg>
+      </button>
+      <button data-theme-choice="light" aria-label="Light theme" title="Light theme">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>
+      </button>
+      <button data-theme-choice="system" aria-label="System theme" title="Follow system theme">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M12 18v3m-4 0h8"/></svg>
+      </button>
+    </div>
   </header>
 
+  <dl class="card stats" aria-label="Farming statistics">
+    <div title="Drops claimed by this app since midnight in your browser’s time zone">
+      <dt><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M5 12v9h14v-9M12 8v13M12 8c0-6-7-7-7-3s7 3 7 3c0-6 7-7 7-3s-7 3-7 3"/></svg><span>Claimed today</span></dt><dd id="today">—</dd>
+    </div>
+    <div title="Total video playback recorded since the start of your saved history">
+      <dt><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>Total watched</span></dt><dd id="watched">—</dd>
+    </div>
+    <div title="Unclaimed drops reported by Twitch for selected games. Public listings are excluded.">
+      <dt><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 9 4-5h10l4 5-9 12L3 9Zm0 0h18m-9 12L8 9l4-5 4 5-4 12"/></svg><span>Rewards left</span></dt><dd id="remaining">—</dd>
+    </div>
+  </dl>
   <section class="card now" id="now"></section>
 
-  <h2>Games <span class="muted" id="gameshint" style="text-transform:none;letter-spacing:0"></span></h2>
-  <div class="order-row">
-    <label for="order">Farm first:</label>
-    <select id="order">
-      <option value="ending">The campaign ending soonest</option>
-      <option value="priority">My order (↑↓)</option>
-    </select>
+  <div class="games-toolbar">
+    <form id="addgame" class="add-game">
+      <input id="addname" type="text" placeholder="Search any game to add it, e.g. Rust" aria-label="Search for a game" autocomplete="off"
+        role="combobox" aria-expanded="false" aria-controls="suggest" aria-autocomplete="list">
+      <button type="submit">Add game</button>
+      <div id="suggest" class="suggest" role="listbox" hidden></div>
+    </form>
+    <div class="order-row">
+      <label for="order">Farm first:</label>
+      <select id="order">
+        <option value="ending">The campaign ending soonest</option>
+        <option value="priority">My order</option>
+      </select>
+    </div>
   </div>
-  <form id="addgame" class="add-game">
-    <input id="addname" type="text" placeholder="Search any game to add it, e.g. Rust" aria-label="Search for a game" autocomplete="off"
-      role="combobox" aria-expanded="false" aria-controls="suggest" aria-autocomplete="list">
-    <button type="submit">Add game</button>
-    <div id="suggest" class="suggest" role="listbox" hidden></div>
-  </form>
-  <section class="card" style="padding:0" id="games"></section>
+  <div class="filters" id="filters" role="group" aria-label="Filter games"></div>
+  <section id="games" aria-label="Games"></section>
 
   <h2>Needs linking <span class="muted" style="text-transform:none;letter-spacing:0">· campaigns that are skipped until you link your game account</span></h2>
   <section class="card" style="padding:0" id="linking"></section>
@@ -142,10 +300,38 @@
 <script>
   let state = null;
   const $ = (id) => document.getElementById(id);
+  const themeButtons = $('themes').querySelectorAll('button');
+  function markTheme() {
+    for (const button of themeButtons) button.setAttribute('aria-pressed', button.dataset.themeChoice === theme);
+  }
+  markTheme();
+  for (const button of themeButtons) button.onclick = () => {
+    theme = button.dataset.themeChoice;
+    applyTheme();
+    markTheme();
+    try { localStorage.setItem('dashboardTheme', theme); } catch {}
+  };
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const safeUrl = (u) => (/^https:\/\//.test(u ?? '') ? esc(u) : '');
   const ago = (t) => { if (!t) return 'never'; const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'just now' : `${m} min ago`; };
-  const left = (iso) => { const ms = Date.parse(iso) - Date.now(); if (!(ms > 0)) return ''; const h = ms / 3.6e6; return h > 48 ? `${Math.round(h / 24)} days left` : `${Math.round(h)} h left`; };
+  const day = 86_400_000;
+  function deadline(end, urgentOnly = false) {
+    const ms = (typeof end === 'number' ? end : Date.parse(end)) - Date.now();
+    if (!(ms > 0)) return urgentOnly || !Number.isFinite(ms) ? '' : 'Ended';
+    if (ms >= day) {
+      if (urgentOnly) return '';
+      return ms >= 2 * day ? `${Math.floor(ms / day)} days left` : `${Math.floor(ms / 3.6e6)} h left`;
+    }
+    const minutes = Math.min(1439, Math.ceil(ms / 60000));
+    const h = Math.floor(minutes / 60);
+    const label = ms < 60000 ? '&lt;1 min' : h ? `${h} h ${minutes % 60} min` : `${minutes} min`;
+    return `<span class="urgent" title="Ends ${esc(new Date(end).toLocaleString())}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>${label} left</span>`;
+  }
+
+  function nearestDeadline(camps) {
+    const ends = camps.map((c) => Date.parse(c.endAt)).filter((t) => t > Date.now());
+    return deadline(Math.min(...ends), true);
+  }
 
   async function post(path, body = {}) {
     const res = await fetch('/api/' + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
@@ -161,18 +347,67 @@
     try { localStorage.setItem('collapsed', JSON.stringify([...collapsed])); } catch {}
     render();
   }
-  const foldButton = (key, count) =>
-    `<button class="fold" data-act="collapse" data-key="${esc(key)}" aria-expanded="${!collapsed.has(key)}">${collapsed.has(key) ? `Show drops (${count})` : 'Hide drops'}</button>`;
+  const chevron = '<span class="chevron" aria-hidden="true"></span>';
+  const disclosure = (key, name) =>
+    `<button class="disclosure" data-act="collapse" data-key="${esc(key)}" aria-label="Drops for ${esc(name)}" aria-expanded="${!collapsed.has(key)}">${chevron}</button>`;
 
-  // One line standing in for a folded drop list.
-  function dropSummary(camps) {
-    const drops = camps.flatMap((c) => c.drops);
+  // Keep the whole card clickable without turning its nested controls into toggles.
+  function toggleCard(e) {
+    if (e.target.closest('button, a, input, label, .status-tip, .grip') || window.getSelection()?.isCollapsed === false) return;
+    const button = e.target.closest('.expandable')?.querySelector('.disclosure');
+    if (button) toggleCollapsed(button.dataset.key);
+  }
+
+  // The closest personal reward represents watch progress, not the whole catalogue.
+  const trackedDrops = (camps) => camps.flatMap((c) => c.drops).filter((d) => !d.publicOnly);
+  function dropSummary(camps, total) {
+    const drops = trackedDrops(camps);
+    if (!drops.length) return '<div class="summary muted">Awaiting Twitch inventory</div>';
     const claimed = drops.filter((d) => d.claimed).length;
-    const next = drops.filter((d) => !d.claimed && d.required).sort((a, b) => (b.current / b.required) - (a.current / a.required))[0];
-    return `<div class="summary muted">${claimed} of ${drops.length} drops claimed${next ? ` · closest: ${esc(next.name)} ${next.current}/${next.required} min` : ''}</div>`;
+    const tracked = total > drops.length ? 'tracked ' : '';
+    const next = drops.filter((d) => !d.claimed && d.required > 0)
+      .sort((a, b) => (b.current / b.required) - (a.current / a.required))[0];
+    const complete = claimed === drops.length;
+    const percent = complete ? 100 : next ? Math.min(100, Math.floor(100 * (next.current ?? 0) / next.required)) : null;
+    return `<div class="summary muted">${claimed} of ${drops.length} ${tracked}drop${drops.length === 1 ? '' : 's'} claimed${next ? ` · ${esc(next.name)} · ${next.current}/${next.required} min${next.subs ? ` + ${next.subs} sub(s)` : ''}` : ''}
+      ${percent == null ? '' : `<div class="summary-progress${complete ? ' done' : ''}">
+        <div class="bar" role="progressbar" aria-label="${complete ? 'Tracked drops claimed' : esc(next.name) + ' watch time'}" aria-valuenow="${percent}"><span style="width:${percent}%"></span></div>
+        <strong>${percent}%</strong></div>`}</div>`;
+  }
+
+  // Keep the latest local list until its save has appeared on the event stream.
+  // Several clicks during a single request collapse into the latest full list.
+  let pendingGames = null;
+  let saving = false;
+  let savedRevision = 0;
+  async function saveGames(games) {
+    pendingGames = games;
+    if (saving) return;
+    saving = true;
+    try {
+      let sent;
+      do {
+        sent = pendingGames;
+        const result = await post('games', { games: sent });
+        if (!result.ok) {
+          pendingGames = null;
+          render();
+          return;
+        }
+        savedRevision = result.gamesRevision;
+      } while (pendingGames !== sent);
+      if (state.gamesRevision >= savedRevision) pendingGames = null;
+    } catch {
+      pendingGames = null;
+      render();
+      alert('Could not save your games. Check the connection and try again.');
+    } finally {
+      saving = false;
+    }
   }
 
   function selectedGames() {
+    if (pendingGames) return [...pendingGames];
     return state.games.filter((g) => g.priority != null).sort((a, b) => a.priority - b.priority).map((g) => ({ id: g.id, name: g.name, boxArtURL: g.boxArtURL }));
   }
 
@@ -181,6 +416,10 @@
     const labels = { starting: 'Starting', login: 'Login needed', refreshing: 'Refreshing', searching: 'Searching', watching: 'Farming', idle: 'Idle', dormant: 'Dormant', blocked: 'Blocked by Twitch', paused: 'Paused' };
     s.className = 'pill' + (state.phase === 'watching' ? (state.probing ? ' warn' : ' ok') : state.phase === 'blocked' ? ' bad' : ['login', 'idle', 'dormant', 'paused'].includes(state.phase) ? ' warn' : '');
     s.lastElementChild.textContent = state.probing && state.phase === 'watching' ? 'Probing' : (labels[state.phase] ?? state.phase);
+    if (state.phase === 'blocked' && hasCatalog()) {
+      s.className = 'pill warn';
+      s.lastElementChild.textContent = 'Awaiting Twitch progress';
+    }
     $('pause').textContent = state.paused ? 'Resume' : 'Pause';
     $('autoclaim').checked = state.autoClaim;
     const view = $('view');
@@ -191,57 +430,131 @@
     if (state.browserViewPort) view.href = `${location.protocol}//${location.hostname}:${state.browserViewPort}/vnc.html?autoconnect=1&resize=scale`;
   }
 
+  function publicReward(d) {
+    const requirement = [d.minutes && `${d.minutes} min`, d.subs && `${d.subs} sub${d.subs === 1 ? '' : 's'}`].filter(Boolean).join(' + ');
+    return `<div class="drop">${d.image ? `<img loading="lazy" src="${safeUrl(d.image)}" alt="">` : '<span></span>'}
+      <div>${esc(d.name)}${d.publicOnly ? ' <span class="muted">· Catalogue</span>' : ''}</div>
+      <div class="min">${requirement || 'Check Twitch'}</div></div>`;
+  }
+
   function dropRow(d) {
+    if (d.publicOnly) return publicReward(d);
+    if (!d.claimed && d.subs && !d.required) return publicReward(d);
     const pct = d.claimed ? 100 : d.required ? Math.min(100, (d.current / d.required) * 100) : 0;
-    const done = d.claimed || (d.required && d.current >= d.required);
-    const status = d.claimed ? 'claimed' : done ? 'ready' : `${d.current}/${d.required} min`;
+    const done = d.claimed || (!d.subs && d.required && d.current >= d.required);
+    const status = d.claimed ? 'claimed' : done ? 'ready' : d.required ? `${d.current}/${d.required} min${d.subs ? ` + ${d.subs} sub(s)` : ''}` : 'Pending';
     return `<div class="drop${done ? ' done' : ''}">
       ${d.image ? `<img src="${safeUrl(d.image)}" alt="">` : '<img alt="">'}
       <div>${esc(d.name)}<div class="bar"><span style="width:${pct}%"></span></div></div>
       <div class="min">${status}</div></div>`;
   }
 
-  function campaignBlock(c) {
+  function campaignBlock(c, linkWarningShown = false) {
     const notLinked = c.accountConnected === false;
+    const link = notLinked && c.accountLinkURL
+      ? ` <a href="${safeUrl(c.accountLinkURL)}" target="_blank" rel="noopener">Link account</a>` : '';
     return `<div class="campaign${notLinked ? ' linked-no' : ''}">
-      <div><strong>${esc(c.name)}</strong> <span class="muted">· ${left(c.endAt)}${c.allowedChannels ? ` · ${c.allowedChannels} specific channels` : ''}</span></div>
-      ${notLinked ? `<div class="unlinked-note">Game account not linked; this campaign is skipped.${c.accountLinkURL ? ` <a href="${safeUrl(c.accountLinkURL)}" target="_blank" rel="noopener">Link account</a>` : ''}</div>` : ''}
+      <div><strong>${esc(c.name)}</strong> <span class="muted">· ${deadline(c.endAt)}${c.allowedChannels ? ` · ${c.allowedChannels} specific channels` : c.restricted ? ' · specific channels only' : ''}</span></div>
+      ${notLinked && !linkWarningShown ? `<div class="unlinked-note">Game account not linked. This campaign is skipped.${link}</div>` : link}
       ${c.drops.length ? c.drops.map(dropRow).join('') : c.detailsLoaded ? '' : '<div class="muted">Drop list loads once this game is selected.</div>'}
     </div>`;
   }
 
+  function sourceStatus() {
+    const catalog = state.catalog;
+    const indicator = (label, href, detail, color) =>
+      `<span><i class="dot ${color}"></i><a href="${href}" target="_blank" rel="noopener">${label}</a> · ${detail}</span>`;
+    const sources = [];
+    if (catalog) {
+      const detail = {
+        ready: `updated ${ago(catalog.checkedAt)}`,
+        cached: `cached · ${ago(catalog.checkedAt)}`,
+        loading: 'loading',
+        unavailable: 'unavailable · retrying',
+      }[catalog.status];
+      sources.push(indicator('DropsAlerts', 'https://dropsalerts.com/', detail,
+        catalog.status === 'ready' ? 'ok' : catalog.status === 'loading' ? '' : 'warn'));
+    }
+    if (!catalog || catalog.status === 'unavailable') {
+      const detail = state.campaignsRefused ? 'unavailable' : state.lastCampaignRefresh ? `checked ${ago(state.lastCampaignRefresh)}` : 'waiting';
+      sources.push(indicator('Twitch campaigns', 'https://www.twitch.tv/drops/campaigns', detail, state.campaignsRefused ? 'warn' : ''));
+    }
+    const last = state.lastInventoryRefresh;
+    const inventory = state.inventoryError ? `unavailable${last ? ` · last sync ${ago(last)}` : ''}`
+      : state.phase === 'login' ? 'sign in' : last ? `synced ${ago(last)}` : 'waiting';
+    sources.push(indicator('Twitch inventory', 'https://www.twitch.tv/drops/inventory', inventory,
+      state.inventoryError ? 'warn' : last && state.phase !== 'login' ? 'ok' : ''));
+    if (state.user) sources.push(`<span>${esc(state.user.displayName ?? state.user.login)}</span>`);
+    return `<div class="sources muted">${sources.join('')}</div>`;
+  }
+
   function renderNow() {
     const w = state.watching;
-    // With campaigns known from the inventory the app still farms, so this is a note, not an error.
-    const known = state.games.some((g) => g.campaigns.length);
-    const refused = !state.campaignsRefused ? '' : known
-      ? '<div class="alert note">Twitch refused the full campaign list at the last check ("failed integrity check"). The app farms the campaigns your inventory shows as started, but it can\'t find new ones. See Troubleshooting in the README.</div>'
-      : '<div class="alert">Twitch refused to send your drop campaigns at the last check ("failed integrity check"). It is blocking this automated browser from the campaign list, so there\'s nothing to farm. See Troubleshooting in the README.</div>';
     const probingNote = state.probing
       ? `<div class="alert note">Testing <strong>${esc(state.probing.displayName)}</strong> for <strong>${esc(state.probing.gameName)}</strong> (up to 10 min) to see if drops start automatically…</div>`
       : '';
-    // The blocked status message repeats the alert, so show just the alert then.
-    const msg = refused + probingNote + (state.message && !(refused && state.phase === 'blocked') && !state.probing ? `<div class="muted">${esc(state.message)}</div>` : '');
+    const msg = probingNote + (state.message && state.phase !== 'blocked' && !state.probing ? `<div class="muted">${esc(state.message)}</div>` : '');
     if (!w) {
-      $('now').innerHTML = `<div class="now-head"><strong>Not watching anything</strong></div>${msg}
-        <div class="muted">Campaigns checked ${ago(state.lastCampaignRefresh)} · inventory checked ${ago(state.lastInventoryRefresh)}${state.user ? ` · logged in as ${esc(state.user.displayName ?? state.user.login)}` : ''}</div>`;
+      $('now').classList.remove('expandable');
+      $('now').innerHTML = `<div class="now-head"><strong>Not watching anything</strong></div>${msg}${sourceStatus()}`;
       return;
     }
     const game = state.games.find((g) => g.id === w.gameId);
     const camps = (game?.campaigns ?? []).filter((c) => w.campaignIds?.includes(c.id));
+    const expandable = camps.some((c) => c.drops.length);
+    $('now').classList.toggle('expandable', expandable);
     $('now').innerHTML = `<div class="now-head">
         <a href="https://www.twitch.tv/${encodeURIComponent(w.login)}" target="_blank" rel="noopener">${esc(w.displayName)}</a>
         <span class="muted">${esc(w.gameName ?? '')} · since ${new Date(w.since).toLocaleTimeString()}</span>
         <span class="pill ${w.videoOk ? 'ok' : 'warn'}"><span class="dot"></span>${w.videoOk ? 'Video playing' : 'Video stalled'}</span>
-        ${camps.some((c) => c.drops.length) ? foldButton('now', camps.reduce((n, c) => n + c.drops.length, 0)) : ''}
+        ${expandable && collapsed.has('now') ? nearestDeadline(camps) : ''}
+        ${expandable ? disclosure('now', 'current stream') : ''}
       </div>${msg}
-      ${collapsed.has('now') ? dropSummary(camps) : camps.map(campaignBlock).join('')}
-      <div class="muted">Inventory checked ${ago(state.lastInventoryRefresh)}${state.user ? ` · logged in as ${esc(state.user.displayName ?? state.user.login)}` : ''}</div>`;
+      ${expandable && collapsed.has('now') ? dropSummary(camps) : camps.map((c) => campaignBlock(c)).join('')}
+      ${sourceStatus()}`;
   }
 
-  // Roughly what the app can still earn in a campaign, to mirror its farming order.
-  const farmable = (c) => c.accountConnected !== false && (!c.drops.length || c.drops.some((d) => !d.claimed && (!d.required || d.current < d.required)));
-  const soonestEnd = (g) => Math.min(Infinity, ...g.campaigns.filter(farmable).map((c) => Date.parse(c.endAt) || Infinity));
+  const hasCatalog = () => ['ready', 'cached'].includes(state.catalog?.status);
+  const hasActive = (g) => g.campaigns.length > 0 || g.listings?.some((c) => !c.upcoming);
+  function isComplete(g) {
+    return g.campaigns.length > 0 && !g.listings?.some((c) => !c.upcoming)
+      && g.campaigns.every((c) => c.drops.length && c.drops.every((d) => d.claimed && !d.publicOnly));
+  }
+  const filters = {
+    All: () => true,
+    Active: hasActive,
+    Upcoming: (g) => g.listings?.some((c) => c.upcoming),
+    Completed: isComplete,
+    Unlinked: (g) => g.campaigns.some((c) => c.accountConnected === false) || g.dormant?.reason === 'Game account not linked',
+  };
+  let filter = 'All';
+  for (const name of Object.keys(filters)) {
+    const button = document.createElement('button');
+    button.innerHTML = `${name}<span aria-hidden="true"></span>`;
+    button.dataset.filter = name;
+    button.onclick = () => {
+      filter = name;
+      renderGames();
+    };
+    $('filters').append(button);
+  }
+  function filterGames() {
+    for (const button of $('filters').children) {
+      const name = button.dataset.filter;
+      button.setAttribute('aria-pressed', name === filter);
+      button.lastElementChild.textContent = state.games.filter(filters[name]).length;
+    }
+    return state.games.filter(filters[filter]);
+  }
+
+  const soonestEnd = (g) => Math.min(Infinity, ...g.campaigns.filter((c) => c.farmable).map((c) => Date.parse(c.endAt) || Infinity));
+
+  function publicListing(c) {
+    const when = c.upcoming ? 'Starts ' + new Date(c.start).toLocaleString() : deadline(c.end);
+    return `<div class="campaign"><strong>${esc(c.name)}</strong>
+      <span class="muted">· DropsAlerts · ${when}${c.restricted ? ' · specific channels only' : ''}</span>
+      ${(c.drops ?? []).map(publicReward).join('')}</div>`;
+  }
 
   // Selected games in the order the app tries them.
   function farmingOrder() {
@@ -251,36 +564,109 @@
     return [...sel].sort((a, b) => ends.get(a.id) - ends.get(b.id) || 0);
   }
 
+  // A state event can otherwise move a checkbox between pointerdown and click,
+  // or shift the next row under the pointer during a series of quick selections.
+  let selectionTimer = null;
+  function holdGameRows() {
+    clearTimeout(selectionTimer);
+    selectionTimer = setTimeout(() => {
+      selectionTimer = null;
+      preserveFocus(renderGames);
+    }, 650);
+  }
+  $('games').addEventListener('pointerdown', (e) => {
+    if (e.target.dataset.act === 'toggle') holdGameRows();
+  });
+
+  function gameStatus(g, index) {
+    const label = (text) => `<span class="dot" aria-hidden="true"></span>${text}`;
+    const pill = (text, tone = 'neutral') => `<span class="pill ${tone}">${label(text)}</span>`;
+    const paused = state.paused || state.phase === 'paused';
+    if (!paused && state.watching?.gameId === g.id) {
+      if (state.watching.videoOk === false) return pill('Stalled', 'warn');
+      if (state.probing?.gameId === g.id) return pill('Probing', 'warn');
+      return pill('Farming', 'ok');
+    }
+    if (g.kickstart) return pill('Verify drops', 'warn');
+    if (!g.dormant) return isComplete(g) ? pill('Complete') : pill(paused ? 'Paused' : 'Queued');
+
+    const { reason, nextCheckAt } = g.dormant;
+    const [text, tone] = reason === 'Game account not linked' ? ['Not linked', 'bad']
+      : reason === 'All drops earned' ? ['Complete', 'neutral']
+      : reason === 'Awaiting Twitch inventory' ? ['Awaiting inventory', 'warn']
+      : ['Dormant', 'warn'];
+    const when = new Date(nextCheckAt).toLocaleString([], {
+      weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
+    });
+    return `<button type="button" class="pill ${tone}" data-act="status" aria-describedby="reason-${index}">${label(text)}</button>
+      <span class="status-tip" role="tooltip" id="reason-${index}">${esc(reason)}<br><span class="muted">Next check ${esc(when)}</span></span>`;
+  }
+
   function renderGames() {
+    if (selectionTimer !== null || drag) return;
+    const visible = filterGames();
     $('order').value = state.farmOrder;
-    $('gameshint').textContent = state.farmOrder === 'ending'
-      ? '· tick to farm; numbers show the farming order, ↑↓ breaks ties'
-      : '· tick to farm, top = highest priority';
     if (!state.games.length) {
-      $('games').innerHTML = `<div class="empty muted">${state.phase === 'login' ? 'Log in to Twitch to load campaigns.' : state.campaignsRefused ? 'Twitch refused to send the campaign list.' : 'No active drop campaigns found yet.'}</div>`;
+      $('games').innerHTML = `<div class="card empty muted">${state.phase === 'login' ? 'Log in to Twitch to load campaigns.' : state.campaignsRefused ? 'Twitch refused to send the campaign list.' : 'No active drop campaigns found yet.'}</div>`;
       return;
     }
     const sel = selectedGames();
     const order = farmingOrder();
-    // Selected games come first; a labelled divider starts the rest.
-    const firstOther = state.games.findIndex((g) => !sel.some((s) => s.id === g.id));
-    $('games').innerHTML = state.games.map((g, i) => {
-      const divider = sel.length && i === firstOther ? `<div class="divider">Other games with drops</div>` : '';
-      const idx = sel.findIndex((s) => s.id === g.id);
-      const on = idx >= 0;
+    const selected = new Map(sel.map((g, i) => [g.id, i]));
+    if (!visible.length) {
+      $('games').innerHTML = `<div class="card empty muted">No games match the ${filter} filter.</div>`;
+      return;
+    }
+    const mine = visible.filter((g) => selected.has(g.id)).sort((a, b) => selected.get(a.id) - selected.get(b.id));
+    const others = visible.filter((g) => !selected.has(g.id));
+    function gameRow(g, i) {
+      const on = selected.has(g.id);
       const rank = order.findIndex((s) => s.id === g.id);
-      return `${divider}<div class="game" data-id="${esc(g.id)}">
+      const listings = g.listings ?? [];
+      const upcoming = listings.filter((c) => c.upcoming).length;
+      const active = g.campaigns.length + listings.length - upcoming;
+      const summary = active ? `${active} active campaign${active === 1 ? '' : 's'}${upcoming ? ` · ${upcoming} upcoming` : ''}`
+        : upcoming ? `${upcoming} upcoming campaign${upcoming === 1 ? '' : 's'}` : '';
+      const linkWarningShown = g.dormant?.reason === 'Game account not linked'
+        && !g.kickstart && g.campaigns.every((c) => c.accountConnected === false);
+      const count = [...g.campaigns, ...listings].reduce((n, c) => n + (c.drops?.length ?? 0), 0);
+      const listingSummary = listings.map((c) => c.upcoming ? `${esc(c.name)} starts ${new Date(c.start).toLocaleDateString()}` : `${esc(c.name)} · ${deadline(c.end)}`).join(' · ');
+      const expandable = on && count > 0;
+      const folded = expandable && collapsed.has(g.id);
+      return `<div class="game${on ? ' card' : ''}${expandable ? ' expandable' : ''}" data-id="${esc(g.id)}">
         <input type="checkbox" ${on ? 'checked' : ''} data-act="toggle" aria-label="Farm ${esc(g.name)}">
-        ${g.boxArtURL ? `<img src="${safeUrl(g.boxArtURL)}" alt="">` : '<img alt="">'}
-        <div><div class="name">${on ? `${rank + 1}. ` : ''}${esc(g.name)}</div>
-          <div class="muted">${g.campaigns.length} active campaign${g.campaigns.length === 1 ? '' : 's'}</div>
+        ${g.boxArtURL ? `<img loading="lazy" src="${safeUrl(g.boxArtURL)}" alt="">` : '<img alt="">'}
+        <div class="game-info"><div class="game-title"><span class="name">${on ? `${rank + 1}. ` : ''}${esc(g.name)}</span>${on ? gameStatus(g, i) : ''}</div>
+          ${summary ? `<div class="game-meta muted">${summary}${expandable ? ` · ${count} drop${count === 1 ? '' : 's'}` : ''}${folded || !on ? nearestDeadline(g.campaigns) : ''}</div>` : ''}
+          ${folded && g.campaigns.length ? dropSummary(g.campaigns, count) : ''}
+          ${(!on || folded) && listings.length ? `<div class="listing-summary muted">${listingSummary}</div>` : ''}
           ${g.kickstart ? `<div class="kickstart"><div class="kickstart-text"><strong>Possible Drops — verify on Twitch:</strong> streamers tagged <code>DropsEnabled</code> are live. Check Campaigns; if active, watch ${esc(g.kickstart.displayName)} for ~1–2 min in your normal browser, then click <strong>Refresh now</strong>.</div><div class="kickstart-actions"><a class="button" href="https://www.twitch.tv/drops/campaigns" target="_blank" rel="noopener">Check Campaigns</a><a class="button" href="https://www.twitch.tv/${encodeURIComponent(g.kickstart.streamer)}" target="_blank" rel="noopener">Open ${esc(g.kickstart.displayName)}</a><button type="button" data-act="snooze">Snooze 7 days</button></div></div>` : ''}
-          ${g.dormant && !g.kickstart ? `<div class="dormant${g.dormant.reason === 'Game account not linked' ? ' unlinked' : ''}">Dormant: ${esc(g.dormant.reason)} · next check ${new Date(g.dormant.nextCheckAt).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</div>` : ''}
-          ${on && g.campaigns.some((c) => c.drops.length) ? foldButton(g.id, g.campaigns.reduce((n, c) => n + c.drops.length, 0)) : ''}</div>
-        <div class="order">${on ? `<button data-act="up" ${idx === 0 ? 'disabled' : ''} aria-label="Higher priority">↑</button><button data-act="down" ${idx === sel.length - 1 ? 'disabled' : ''} aria-label="Lower priority">↓</button>` : ''}</div>
-        ${on && g.campaigns.length ? `<div class="campaigns">${collapsed.has(g.id) ? dropSummary(g.campaigns) : g.campaigns.map(campaignBlock).join('')}</div>` : ''}
+        </div>
+        ${on ? `<div class="order">
+          ${mine.length > 1 ? `<span class="grip" data-act="reorder" tabindex="0" role="slider" aria-orientation="vertical"
+            aria-label="Priority for ${esc(g.name)}" aria-valuemin="1" aria-valuemax="${mine.length}" aria-valuenow="${mine.length - i}"
+            aria-valuetext="Position ${i + 1} of ${mine.length}" title="Drag or use the up and down keys to reorder"></span>` : ''}
+          ${expandable ? disclosure(g.id, g.name) : ''}
+        </div>` : ''}
+        ${on && !folded && (g.campaigns.length || listings.length) ? `<div class="campaigns">
+          ${g.campaigns.map((c) => campaignBlock(c, linkWarningShown)).join('') + listings.map(publicListing).join('')}
+        </div>` : ''}
       </div>`;
-    }).join('');
+    }
+    const showOthers = !collapsed.has('others');
+    $('games').innerHTML = (mine.length ? `
+      <h2 class="group-title">
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m2 6 2 2 4-4M12 6h10M2 14l2 2 4-4M12 14h10M12 21h10"/></svg>
+        Selected games <span class="group-count">${mine.length}</span><span class="rule"></span>
+        ${mine.length > 1 ? `<span class="order-hint">${state.farmOrder === 'ending' ? 'Drag to break deadline ties' : 'Drag to change priority'}</span>` : ''}
+      </h2>
+      <div class="selected-games">${mine.map(gameRow).join('')}</div>` : '')
+      + (others.length ? `
+      <h2 class="other-heading"><button class="group-title" data-act="collapse" data-key="others" aria-expanded="${showOthers}">
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+        ${sel.length ? 'Other games' : 'Available games'} <span class="group-count">${others.length}</span><span class="rule"></span>${chevron}
+      </button></h2>
+      ${showOthers ? `<div class="card other-games">${others.map(gameRow).join('')}</div>` : ''}` : '');
   }
 
   // Games with campaigns waiting for a game account link; selected games first.
@@ -292,7 +678,7 @@
       .sort((a, b) => sel.has(b.g.id) - sel.has(a.g.id) || a.g.name.localeCompare(b.g.name));
     if (!rows.length) {
       const loaded = state.games.some((g) => g.campaigns.length);
-      $('linking').innerHTML = `<div class="empty muted">${loaded ? 'Every active campaign is linked.' : 'Campaigns show here once they load.'}</div>`;
+      $('linking').innerHTML = `<div class="empty muted">${loaded ? 'No known linking issues for campaigns reported by Twitch.' : 'Twitch reports account linking here when available.'}</div>`;
       return;
     }
     const mine = rows.filter((r) => sel.has(r.g.id));
@@ -302,13 +688,13 @@
       const url = camps.find((c) => c.accountLinkURL)?.accountLinkURL;
       const ends = Math.min(...camps.map((c) => Date.parse(c.endAt) || Infinity));
       return `<div class="row">
-        ${g.boxArtURL ? `<img src="${safeUrl(g.boxArtURL)}" alt="">` : '<img alt="">'}
+        ${g.boxArtURL ? `<img loading="lazy" src="${safeUrl(g.boxArtURL)}" alt="">` : '<img alt="">'}
         <div><div class="name${sel.has(g.id) ? ' unlinked-note' : ''}">${esc(g.name)}${sel.has(g.id) ? ' <span class="tag">· selected</span>' : ''}</div>
-          <div class="muted">${camps.map((c) => esc(c.name)).join(', ')}${Number.isFinite(ends) ? ` · ${left(new Date(ends).toISOString())}` : ''}</div></div>
+          <div class="muted">${camps.map((c) => esc(c.name)).join(', ')}${Number.isFinite(ends) ? ` · ${deadline(ends)}` : ''}</div></div>
         ${url ? `<a class="button" href="${safeUrl(url)}" target="_blank" rel="noopener">Link account</a>` : '<span class="muted">No link given</span>'}
       </div>`;
     };
-    $('linking').innerHTML = (mine.length ? mine.map(row).join('') : '<div class="more muted">All your selected games are linked.</div>')
+    $('linking').innerHTML = (mine.length ? mine.map(row).join('') : '<div class="more muted">No known linking issues for your selected games.</div>')
       + (others.length ? `<div class="more"><button data-act="collapse" data-key="linking-others" aria-expanded="${showOthers}">${showOthers ? 'Hide other games' : `Show ${others.length} other game${others.length === 1 ? '' : 's'}`}</button></div>` : '')
       + (showOthers ? others.map(row).join('') : '')
       + '<div class="more muted">After linking, click <strong>Refresh now</strong> so the app picks it up.</div>';
@@ -316,11 +702,23 @@
 
   const hours = (m) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`);
 
+  const totalMinutes = (h) => h.watchedMinutes ?? h.watch.reduce((n, w) => n + w.minutes, 0);
+  function renderStats() {
+    const h = state.history;
+    const today = new Date().toDateString();
+    const times = h?.claimTimes ?? h?.claims.map((c) => c.at);
+    $('today').textContent = times?.filter((t) => new Date(t).toDateString() === today).length ?? '—';
+    $('watched').textContent = h ? hours(totalMinutes(h)) : '—';
+    const ids = new Set(selectedGames().map((g) => g.id));
+    const drops = trackedDrops(state.games.filter((g) => ids.has(g.id)).flatMap((g) => g.campaigns));
+    $('remaining').textContent = drops.length || !ids.size ? drops.filter((d) => !d.claimed).length : '—';
+  }
+
   // Drops claimed and time watched, saved across restarts.
   function renderHistory() {
     const h = state.history;
     if (!h) return;
-    const total = h.watch.reduce((n, w) => n + w.minutes, 0);
+    const total = totalMinutes(h);
     const chips = h.watch.length
       ? `<div class="chips"><span class="chip"><strong>${hours(total)}</strong> watched</span>${h.watch.map((w) => `<span class="chip">${esc(w.name)}: ${hours(w.minutes)}</span>`).join('')}</div>`
       : '';
@@ -346,30 +744,155 @@
     if (atBottom) el.scrollTop = el.scrollHeight;
   }
 
-  function render() { renderStatus(); renderNow(); renderGames(); renderLinking(); renderHistory(); renderLog(); }
+  function preserveFocus(update) {
+    const el = document.activeElement;
+    const link = el?.closest('a');
+    const action = el?.dataset.act;
+    const dismissed = action === 'status' && el.nextElementSibling.hidden;
+    const id = el?.closest('.game')?.dataset.id;
+    update();
+    if (!el || el.isConnected) return;
+    if (link) {
+      const match = [...document.links].find((a) => a.href === link.href && a.closest('.game')?.dataset.id === id);
+      match?.focus({ preventScroll: true });
+      return;
+    }
+    if (!action) return;
+    const section = id ? [...document.querySelectorAll('.game')].find((g) => g.dataset.id === id) : document;
+    const target = [...(section?.querySelectorAll('[data-act]') ?? [])].find((b) =>
+      b.dataset.act === action && b.dataset.key === el.dataset.key);
+    if (dismissed && target) target.nextElementSibling.hidden = true;
+    (target?.disabled ? section?.querySelector('input') : target)?.focus({ preventScroll: true });
+  }
+  function render() {
+    preserveFocus(() => { renderStatus(); renderStats(); renderNow(); renderGames(); renderLinking(); renderHistory(); renderLog(); });
+  }
 
   for (const id of ['now', 'linking', 'history']) {
     $(id).addEventListener('click', (e) => {
-      if (e.target.dataset.act === 'collapse') toggleCollapsed(e.target.dataset.key);
+      const button = e.target.closest('[data-act="collapse"]');
+      if (button) toggleCollapsed(button.dataset.key);
+      else if (id === 'now') toggleCard(e);
     });
   }
+  // Only permute visible positions. Hidden games retain their priority under a filter.
+  function reorder(rows, from, to) {
+    if (from === to || to < 0 || to >= rows.length || from < 0) return;
+    const sel = selectedGames();
+    const positions = rows.map((row) => sel.findIndex((g) => g.id === row.dataset.id));
+    if (positions.some((pos) => pos < 0)) return;
+    const visible = positions.map((pos) => sel[pos]);
+    visible.splice(to, 0, ...visible.splice(from, 1));
+    positions.forEach((pos, i) => { sel[pos] = visible[i]; });
+    saveGames(sel);
+    preserveFocus(renderGames);
+  }
+
+  // Capture pointers only on the grip. The rest of the card still scrolls on touch.
+  let drag = null;
+  const selectedRows = () => [...$('games').querySelectorAll('.selected-games .game')];
+  $('games').addEventListener('pointerdown', (e) => {
+    const grip = e.target.closest('.grip');
+    if (!grip || drag || !e.isPrimary || e.button !== 0) return;
+    const row = grip.closest('.game');
+    const rows = selectedRows();
+    const from = rows.indexOf(row);
+    const label = document.createElement('div');
+    label.className = 'drag-label';
+    label.textContent = row.querySelector('.name').textContent;
+    label.setAttribute('aria-hidden', 'true');
+    grip.setPointerCapture(e.pointerId);
+    drag = { grip, pointer: e.pointerId, rows, from, to: from, label, start: e.clientY };
+  });
+  function positionDrag() {
+    const { rows, from, label, x, y } = drag;
+    const top = rows[0].getBoundingClientRect().top;
+    const bottom = rows.at(-1).getBoundingClientRect().bottom;
+    const speed = y < 48 && top < 0 ? -12 : y > innerHeight - 48 && bottom > innerHeight ? 12 : 0;
+    if (speed) window.scrollBy(0, speed);
+    let to = rows.findIndex((row) => row.getBoundingClientRect().bottom >= y);
+    if (to < 0) to = rows.length - 1;
+    rows[drag.to].classList.remove('insert-before', 'insert-after');
+    if (to !== from) rows[to].classList.add(to < from ? 'insert-before' : 'insert-after');
+    drag.to = to;
+    label.style.left = `${Math.max(x - 15, label.offsetWidth + 8)}px`;
+    label.style.top = `${y}px`;
+    drag.frame = speed ? requestAnimationFrame(positionDrag) : null;
+  }
+  $('games').addEventListener('pointermove', (e) => {
+    if (e.pointerId !== drag?.pointer) return;
+    if (!drag.label.isConnected) {
+      if (Math.abs(e.clientY - drag.start) < 5) return;
+      drag.rows[drag.from].classList.add('dragging');
+      document.body.append(drag.label);
+    }
+    drag.x = e.clientX;
+    drag.y = e.clientY;
+    cancelAnimationFrame(drag.frame);
+    positionDrag();
+  });
+  function endDrag(save) {
+    if (!drag) return;
+    const { grip, pointer, rows, from, to, label, frame } = drag;
+    drag = null;
+    cancelAnimationFrame(frame);
+    label.remove();
+    if (grip.hasPointerCapture(pointer)) grip.releasePointerCapture(pointer);
+    rows[from].classList.remove('dragging');
+    rows[to].classList.remove('insert-before', 'insert-after');
+    if (save && from !== to) reorder(rows, from, to);
+    else preserveFocus(renderGames);
+  }
+  for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+    $('games').addEventListener(event, (e) => {
+      if (e.pointerId === drag?.pointer) endDrag(event === 'pointerup');
+    });
+  }
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') endDrag(false); });
+  window.addEventListener('blur', () => endDrag(false));
+
   $('order').onchange = (e) => post('order', { order: e.target.value });
+  $('games').addEventListener('keydown', (e) => {
+    if (e.target.dataset.act === 'reorder' && !drag) {
+      const rows = selectedRows();
+      const from = rows.indexOf(e.target.closest('.game'));
+      const moves = { ArrowUp: from - 1, ArrowDown: from + 1, Home: rows.length - 1, End: 0 };
+      if (Object.hasOwn(moves, e.key)) {
+        e.preventDefault();
+        reorder(rows, from, moves[e.key]);
+      }
+    }
+    if (e.key === 'Escape' && e.target.dataset.act === 'status') {
+      e.target.nextElementSibling.hidden = true;
+    }
+  });
+  $('games').addEventListener('focusout', (e) => {
+    if (e.target.dataset.act === 'status') e.target.nextElementSibling.hidden = false;
+  });
+  $('games').addEventListener('pointerover', (e) => {
+    const status = e.target.closest('[data-act="status"]');
+    if (status) status.nextElementSibling.hidden = false;
+  });
   $('games').addEventListener('click', (e) => {
-    const act = e.target.dataset.act;
-    if (act === 'collapse') return toggleCollapsed(e.target.dataset.key);
+    const status = e.target.closest('[data-act="status"]');
+    if (status) {
+      status.nextElementSibling.hidden = false;
+      status.focus({ preventScroll: true }); // Touch browsers don't always focus a tapped button.
+      return;
+    }
+    const control = e.target.closest('[data-act]');
+    if (!control) return toggleCard(e);
+    const act = control.dataset.act;
+    if (act === 'collapse') return toggleCollapsed(control.dataset.key);
     const id = e.target.closest('.game')?.dataset.id;
     if (!act || !id) return;
     if (act === 'snooze') return post('snoozegame', { gameId: id });
-    let sel = selectedGames();
-    const i = sel.findIndex((g) => g.id === id);
     if (act === 'toggle') {
-      sel = i >= 0 ? sel.filter((g) => g.id !== id) : [...sel, { id, name: state.games.find((g) => g.id === id).name }];
-    } else {
-      const j = act === 'up' ? i - 1 : i + 1;
-      if (i < 0 || j < 0 || j >= sel.length) return;
-      [sel[i], sel[j]] = [sel[j], sel[i]];
+      holdGameRows();
+      const sel = selectedGames();
+      const game = state.games.find((g) => g.id === id);
+      saveGames(sel.some((g) => g.id === id) ? sel.filter((g) => g.id !== id) : [...sel, { id, name: game.name, boxArtURL: game.boxArtURL }]);
     }
-    post('games', { games: sel });
   });
   // ---- game search: games with drops show at once, Twitch's own search follows
   let results = [];
@@ -381,9 +904,9 @@
     const box = $('suggest');
     const selected = new Set(selectedGames().map((g) => g.id));
     box.innerHTML = results.map((g, i) => {
-      const tag = selected.has(g.id) ? 'Selected' : g.hasDrops ? 'Has drops' : 'No event right now';
+      const tag = selected.has(g.id) ? 'Selected' : g.hasDrops ? 'Has drops' : g.upcoming ? 'Upcoming' : 'No known event';
       return `<button type="button" role="option" data-i="${i}" class="${i === active ? 'active' : ''}" ${selected.has(g.id) ? 'disabled' : ''}>
-        ${g.boxArtURL ? `<img src="${safeUrl(g.boxArtURL)}" alt="">` : '<img alt="">'}<span>${esc(g.name)}</span><span class="tag">${tag}</span></button>`;
+        ${g.boxArtURL ? `<img loading="lazy" src="${safeUrl(g.boxArtURL)}" alt="">` : '<img alt="">'}<span>${esc(g.name)}</span><span class="tag">${tag}</span></button>`;
     }).join('') + (note ? `<div class="note muted">${esc(note)}</div>` : '');
     box.hidden = !results.length && !note;
     $('addname').setAttribute('aria-expanded', String(!box.hidden));
@@ -399,15 +922,15 @@
 
   function addResult(game) {
     if (!game || selectedGames().some((g) => g.id === game.id)) return;
-    post('games', { games: [...selectedGames(), { id: game.id, name: game.name, boxArtURL: game.boxArtURL }] });
+    saveGames([...selectedGames(), { id: game.id, name: game.name, boxArtURL: game.boxArtURL }]);
     $('addname').value = '';
     hideSuggestions();
   }
 
   function mergeResults(more) {
     const ids = new Set(results.map((g) => g.id));
-    const withDrops = new Set(state.games.filter((g) => g.campaigns.length).map((g) => g.id));
-    for (const g of more) if (!ids.has(g.id)) results.push({ ...g, hasDrops: withDrops.has(g.id) });
+    const withDrops = new Set(state.games.filter(hasActive).map((g) => g.id));
+    for (const g of more) if (!ids.has(g.id)) results.push({ ...g, hasDrops: withDrops.has(g.id), upcoming: g.listings?.some((c) => c.upcoming) });
   }
 
   $('addname').addEventListener('input', () => {
@@ -474,9 +997,16 @@
   $('autoclaim').onchange = (e) => post('autoclaim', { enabled: e.target.checked });
 
   const events = new EventSource('/api/events');
-  events.onmessage = (e) => { state = JSON.parse(e.data); render(); };
+  events.onmessage = (e) => {
+    state = JSON.parse(e.data);
+    if (!saving && state.gamesRevision >= savedRevision) pendingGames = null;
+    render();
+  };
   events.onerror = () => { $('status').className = 'pill warn'; $('status').lastElementChild.textContent = 'Disconnected'; };
-  setInterval(() => state && renderNow(), 30000);
+  // Keep deadlines and the local day current even while the farmer is idle.
+  setInterval(() => state && preserveFocus(() => {
+    renderStats(); renderNow(); renderGames(); renderLinking();
+  }), 30000);
 </script>
 </body>
 </html>

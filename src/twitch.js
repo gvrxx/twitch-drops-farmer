@@ -165,7 +165,10 @@ export class TwitchBrowser extends EventEmitter {
   }
 
   async loadInventory() {
+    const before = this.store.inventoryReads;
     await this.#visit('/drops/inventory');
+    // A successful page navigation can still return no inventory data.
+    this.inventoryConfirmed = this.store.inventoryReads > before;
   }
 
   // Clicks every "Claim" button on the inventory page. Returns how many were clicked.

@@ -1,0 +1,175 @@
+import fs from 'node:fs';
+import path from 'node:path';
+
+const URL = 'https://dropsalerts.com/api/twitch/drops';
+const MINUTE = 60_000;
+const INTERVAL = 5 * MINUTE;
+const MAX_AGE = 24 * 60 * MINUTE;
+const MAX_BYTES = 10 * 1024 * 1024;
+const validId = (id) => typeof id === 'string' && /^[\w-]{1,100}$/.test(id);
+const label = (s) => typeof s === 'string' ? s.trim().slice(0, 180) : '';
+const image = (s) => typeof s === 'string' && s.startsWith('https://static-cdn.jtvnw.net/') && s.length < 1024 ? s : undefined;
+const count = (n) => Number.isSafeInteger(n) && n > 0 ? n : 0;
+
+// Public listings are hints. Never ingest this response into the Twitch Store,
+// even if the provider adds fields resembling account or progress data.
+export function parseCatalog(feed) {
+  if (!Array.isArray(feed?.games)) throw new Error('Missing games');
+  const unique = new Map();
+  for (const g of feed.games) {
+    if (typeof g?.gameId !== 'string' || !/^\d{1,20}$/.test(g.gameId) || !label(g.gameDisplayName) || !Array.isArray(g.rewards)) continue;
+    for (const c of g.rewards) {
+      if (!validId(c?.id) || !label(c.name) || c.game?.id !== g.gameId) continue;
+      const start = Date.parse(c.startAt), end = Date.parse(c.endAt);
+      if (!(start < end) || !Array.isArray(c.timeBasedDrops)) continue;
+      const seen = new Set();
+      const drops = c.timeBasedDrops.flatMap((d) => {
+        if (!d || typeof d !== 'object') return [];
+        const id = validId(d.id) ? d.id : undefined;
+        if (id && seen.has(id)) return [];
+        if (id) seen.add(id);
+        const benefit = d?.benefitEdges?.[0]?.benefit;
+        const name = label(benefit?.name) || label(d?.name);
+        return name ? [{
+          id, name, image: image(benefit?.imageAssetURL),
+          minutes: count(d.requiredMinutesWatched), subs: count(d.requiredSubs),
+          start: Date.parse(d.startAt) || start, end: Date.parse(d.endAt) || end,
+        }] : [];
+      });
+      const channels = Array.isArray(c.allow?.channels) ? c.allow.channels
+        .map((ch) => label(ch?.name ?? ch?.login).toLowerCase()).filter((login) => /^[a-z0-9_]{1,50}$/.test(login)) : [];
+      unique.set(c.id, {
+        id: c.id, name: label(c.name), gameId: g.gameId, gameName: label(g.gameDisplayName),
+        boxArtURL: image(g.gameBoxArtURL), start, end, restricted: c.allow?.isEnabled === true, channels, drops,
+      });
+    }
+  }
+  if (!unique.size) throw new Error('No valid campaigns');
+  return [...unique.values()].sort((a, b) => a.start - b.start);
+}
+
+async function readFeed(response) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of response.body) {
+    size += chunk.length;
+    if (size > MAX_BYTES) throw new Error('Feed is too large');
+    chunks.push(chunk);
+  }
+  const { games, refreshedAt } = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  return { games, refreshedAt };
+}
+
+export class Catalog {
+  entries = [];
+  checkedAt = 0;
+  nextCheck = 0;
+  unavailable = false;
+  #seen = new Map();
+  #busy = false;
+
+  constructor({ file, log, fetchImpl = fetch, now = Date.now }) {
+    Object.assign(this, { file, log, fetchImpl, now });
+    try {
+      const cache = JSON.parse(fs.readFileSync(file, 'utf8'));
+      if (!Number.isFinite(cache.checkedAt) || cache.checkedAt > now() || now() - cache.checkedAt > MAX_AGE) return;
+      const entries = parseCatalog(cache.feed);
+      this.#seen = new Map(cache.seen);
+      this.entries = entries;
+      this.checkedAt = cache.checkedAt;
+      this.nextCheck = this.checkedAt + INTERVAL;
+    } catch (err) {
+      if (err.code !== 'ENOENT') log('Ignoring unreadable DropsAlerts cache.', 'warn');
+    }
+  }
+
+  status() {
+    const age = this.now() - this.checkedAt;
+    if (!this.checkedAt) return this.unavailable ? 'unavailable' : 'loading';
+    if (age > MAX_AGE || !this.listings().length) return 'unavailable';
+    return this.unavailable || age > 2 * INTERVAL ? 'cached' : 'ready';
+  }
+
+  listings(now = this.now()) {
+    if (!this.checkedAt || now - this.checkedAt > MAX_AGE) return [];
+    return this.entries.filter((c) => c.end > now);
+  }
+
+  // Fetch one anonymous, global feed. No Twitch session, game list or user ID leaves the app.
+  async refresh() {
+    const now = this.now();
+    if (this.#busy || now < this.nextCheck) return [];
+    this.#busy = true;
+    this.nextCheck = now + INTERVAL;
+    try {
+      const response = await this.fetchImpl(URL, { redirect: 'error', signal: AbortSignal.timeout(12_000) });
+      if (!response.ok) {
+        const retry = response.headers.get('retry-after');
+        if (retry) {
+          const until = /^\d+$/.test(retry) ? now + Number(retry) * 1000 : Date.parse(retry);
+          if (Number.isFinite(until)) this.nextCheck = Math.max(this.nextCheck, until);
+        }
+        throw new Error('HTTP ' + response.status);
+      }
+      const feed = await readFeed(response);
+      const entries = parseCatalog(feed);
+      const refreshed = Date.parse(feed.refreshedAt);
+      if (refreshed < now - MAX_AGE || !entries.some((c) => c.end > now)) throw new Error('Outdated feed');
+      const active = entries.filter((c) => c.start <= now && now < c.end);
+      // The first successful scan is a baseline. Remember IDs through temporary omissions.
+      const added = this.checkedAt && now - this.checkedAt <= MAX_AGE ? active.filter((c) => !this.#seen.has(c.id)) : [];
+      for (const [id, end] of this.#seen) if (end <= now) this.#seen.delete(id);
+      for (const c of active) this.#seen.set(c.id, c.end);
+      if (!this.checkedAt || this.unavailable) this.log(`DropsAlerts loaded ${active.length} active campaigns.`);
+      this.entries = entries;
+      this.checkedAt = now;
+      this.unavailable = false;
+      try {
+        fs.mkdirSync(path.dirname(this.file), { recursive: true });
+        fs.writeFileSync(this.file + '.tmp', JSON.stringify({ checkedAt: now, feed, seen: [...this.#seen] }));
+        fs.renameSync(this.file + '.tmp', this.file);
+      } catch {
+        this.log('Could not save DropsAlerts cache. Using the in-memory list.', 'warn');
+      }
+      return added;
+    } catch (err) {
+      if (!this.unavailable) this.log(`DropsAlerts unavailable (${err.message}). Twitch inventory checks continue.`, 'warn');
+      this.unavailable = true;
+      return [];
+    } finally {
+      this.#busy = false;
+    }
+  }
+}
+
+// Keep the catalogue's reward order. Only an exact ID match can carry personal
+// progress. Unmatched public requirements must never appear as claimable drops.
+export function mergeDrops(listing, inventory) {
+  if (!listing) return inventory;
+  const remaining = new Map(inventory.map((drop) => [drop.id, drop]));
+  const drops = listing.drops.map((reward) => {
+    const personal = reward.id && remaining.get(reward.id);
+    if (!personal) return { ...reward, publicOnly: true };
+    remaining.delete(reward.id);
+    return {
+      ...personal,
+      name: personal.name || reward.name,
+      image: personal.image || reward.image,
+      required: personal.required ?? reward.minutes,
+      subs: personal.subs ?? reward.subs,
+    };
+  });
+  return [...drops, ...remaining.values()];
+}
+
+// A matching listing is rendered in the inventory row instead of a second row.
+export function groupListings(entries, store, now) {
+  const groups = new Map();
+  for (const c of entries) {
+    const known = store.campaigns.get(c.id);
+    if (known?.gameId === c.gameId && (store.isActive(known, now) || ['EXPIRED', 'DISABLED'].includes(known.status))) continue;
+    if (!groups.has(c.gameId)) groups.set(c.gameId, []);
+    groups.get(c.gameId).push(c);
+  }
+  return groups;
+}

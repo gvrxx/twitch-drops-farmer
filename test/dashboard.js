@@ -1,0 +1,256 @@
+// Run the real dashboard script in Chromium with a controlled stream of server events.
+import { chromium } from 'playwright';
+import fs from 'node:fs';
+
+const html = fs.readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+const browser = await chromium.launch({ args: process.platform === 'darwin' ? ['--in-process-gpu'] : [] });
+try {
+  const page = await browser.newPage();
+  await page.route('**/*', (route) => route.request().isNavigationRequest()
+    ? route.fulfill({ contentType: 'text/html', body: html }) : route.abort());
+  await page.addInitScript(() => {
+    window.EventSource = class { constructor() { window.stream = this; } };
+  });
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.goto('http://dashboard.test/');
+  const themeButton = (name) => page.getByRole('button', { name: name + ' theme', exact: true });
+  async function checkTheme(choice, expected) {
+    // The browser delivers changes to prefers-color-scheme on the next rendering cycle.
+    await page.waitForFunction((scheme) => getComputedStyle(document.documentElement).colorScheme === scheme,
+      expected, { timeout: 2000 });
+    if (await themeButton(choice).getAttribute('aria-pressed') !== 'true') throw new Error(choice + ' theme not marked active');
+  }
+  await checkTheme('Dark', 'dark');
+  await themeButton('Light').click();
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.reload();
+  await checkTheme('Light', 'light');
+  await themeButton('System').click();
+  await checkTheme('System', 'dark');
+  await page.emulateMedia({ colorScheme: 'light' });
+  await checkTheme('System', 'light');
+  await themeButton('Dark').press('Enter');
+  await page.reload();
+  await checkTheme('Dark', 'dark');
+  await page.evaluate(async () => {
+    const check = (condition, message) => { if (!condition) throw new Error(message); };
+    const game = (id) => document.querySelector('[data-id="' + id + '"]');
+    const tick = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    const input = (id) => game(id).querySelector('input');
+    const now = Date.now();
+    const listing = { name: 'Festival', start: now + 60_000, end: now + 3_600_000, upcoming: true,
+      drops: [{ name: 'Bonus', minutes: 0, subs: 2 }] };
+    const campaign = { name: 'Campaign', endAt: new Date(now + 900_000).toISOString(),
+      farmable: false, drops: [{ name: 'Reward', current: 10, required: 60 }] };
+    const snapshot = {
+      phase: 'idle', campaignsRefused: true, catalog: { status: 'ready', checkedAt: now },
+      lastInventoryRefresh: now, log: [], farmOrder: 'ending', gamesRevision: 0,
+      games: [
+        { id: '1', name: 'Alpha', campaigns: [campaign], listings: [] },
+        { id: '2', name: 'Beta', campaigns: [{ ...campaign, farmable: true }], listings: [listing] },
+      ],
+    };
+    const fire = () => window.stream.onmessage({ data: JSON.stringify(snapshot) });
+    const writes = [];
+    window.gameWrites = writes;
+    window.fireSnapshot = fire;
+    window.sample = snapshot;
+    let release;
+    const pending = new Promise((resolve) => { release = resolve; });
+    window.fetch = async (url, opts) => {
+      check(url === '/api/games', 'unexpected URL');
+      writes.push(JSON.parse(opts.body).games.map((g) => g.id));
+      if (writes.length === 1) await pending;
+      return { ok: true, json: async () => ({ ok: true, gamesRevision: writes.length }) };
+    };
+    fire();
+    const second = input('2');
+    input('1').click();
+    fire();
+    check(second.isConnected, 'second checkbox moved during rapid selections');
+    second.focus();
+    second.click();
+    check(writes.length === 1, 'overlapping saves');
+    release();
+    await tick(0);
+    check(writes.length === 2 && writes[1].join() === '1,2', 'lost first selection');
+    snapshot.games[0].priority = 0;
+    snapshot.gamesRevision = 1;
+    fire();
+    await tick(700);
+    check(input('2').checked, 'stale event reverted choice');
+    snapshot.games[1].priority = 1;
+    snapshot.gamesRevision = 2;
+    fire();
+    check(document.activeElement === input('2'), 'lost checkbox focus');
+    check(game('1').querySelector('.urgent')?.textContent === '15 min left', 'wrong deadline');
+    snapshot.history = { watch: [], watchedMinutes: 122, claims: [], since: now,
+      claimTimes: [...Array(55).fill(now), now - 3 * 86400000] };
+    fire();
+    const stat = (id) => document.getElementById(id).textContent;
+    check(stat('today') === '55' && stat('watched') === '2 h 2 min', 'wrong claim or watch statistics');
+    check(stat('remaining') === '2', 'public reward counted in remaining drops');
+    check(game('2').textContent.includes('1. Beta'), 'unfinishable campaign ranked first');
+    check(game('2').textContent.includes('1 upcoming') && game('2').textContent.includes('2 subs'), 'listing missing');
+    check(game('2').querySelectorAll('.bar').length === 1, 'public reward shown as personal progress');
+    const disclosure = (id) => game(id).querySelector('[data-act="collapse"]');
+    check(!game('2').textContent.includes('Hide drops'), 'old button remains');
+    game('2').querySelector('img').click();
+    check(disclosure('2')?.getAttribute('aria-expanded') === 'false' && !game('2').querySelector('.campaigns'), 'poster did not close drops');
+    fire();
+    check(game('2').querySelector('[role=progressbar]')?.getAttribute('aria-valuenow') === '16', 'wrong next drop progress');
+    check(game('2').querySelector('.urgent'), 'collapsed card missing deadline');
+    check(game('2').textContent.includes('2 drops') && game('2').textContent.includes('1 tracked drop'), 'listed and tracked counts conflated');
+    check(!game('2').querySelector('.campaigns'), 'closed card reopened on refresh');
+    game('2').querySelector('.name').click();
+    check(disclosure('2').getAttribute('aria-expanded') === 'true' && game('2').querySelector('.campaigns'), 'title did not open drops');
+    game('2').querySelector('.drop').click();
+    check(!game('2').querySelector('.drop'), 'reward click did not close drops');
+    game('2').click();
+    check(game('2').querySelector('.drop'), 'card background did not open drops');
+    snapshot.games.push({ id: '3', name: 'Gamma', campaigns: [], listings: [listing] });
+    fire();
+    const others = () => document.querySelector('#games [data-key="others"]');
+    check(others().textContent.includes('Other games') && game('3') && !disclosure('3'), 'missing catalogue section');
+    others().click();
+    check(!game('3') && game('2').querySelector('.drop'), 'collapsing catalogue affected selected cards');
+    others().click();
+    check(game('3') && writes.length === 2, 'browsing cards changed selection');
+    const filter = (name) => document.querySelector('[data-filter="' + name + '"]').click();
+    filter('Upcoming');
+    check(!game('1') && game('2') && game('3'), 'upcoming filter missed a mixed game');
+    filter('Active');
+    check(game('1') && game('2') && !game('3'), 'upcoming-only listed as active');
+    filter('Completed');
+    check(!game('1') && !game('2') && !game('3'), 'unclaimed games counted as complete');
+    snapshot.games[1].campaigns[0].drops = [{ name: 'Badge', required: 100, current: 100, claimed: true }];
+    fire();
+    check(game('2') && !game('1') && stat('remaining') === '1', 'live completion or global count incorrect');
+    game('2').click();
+    check(game('2').querySelector('.summary-progress.done strong')?.textContent === '100%', 'missing complete bar');
+    game('2').click();
+    filter('All');
+    snapshot.games[1].campaigns[0].drops = [...campaign.drops];
+    const sources = () => document.querySelector('.sources').textContent;
+    check(sources().includes('DropsAlerts') && sources().includes('Twitch inventory'), 'missing separate sources');
+    check(!sources().includes('unavailable'), 'irrelevant refusal shown when catalogue is healthy');
+    snapshot.catalog.status = 'cached';
+    snapshot.inventoryError = true;
+    campaign.drops.push({ id: 'public', name: 'Cat', minutes: 45, publicOnly: true });
+    fire();
+    check(sources().includes('cached') && sources().includes('last sync'), 'missing cache or inventory warning');
+    check(game('1').textContent.includes('45 min') && game('1').querySelectorAll('.bar').length === 1, 'public reward given progress');
+    snapshot.catalog.status = 'unavailable';
+    fire();
+    check(sources().includes('Twitch campaigns'), 'missing fallback status');
+    const pill = (id) => game(id).querySelector('.game-title .pill');
+    snapshot.phase = 'watching';
+    snapshot.games[1].campaigns[0].id = 'beta';
+    snapshot.watching = { campaignIds: ['beta'], gameId: '2', login: 'demo', displayName: 'Demo', gameName: 'Beta', since: now, videoOk: true };
+    snapshot.games[0].dormant = { reason: 'No active event', nextCheckAt: now + 60_000 };
+    fire();
+    const nowCard = document.getElementById('now');
+    nowCard.querySelector('.now-head').click();
+    check(!nowCard.querySelector('.drop') && game('2').querySelector('.drop'), 'stream shared fold state with game');
+    nowCard.click();
+    check(nowCard.querySelector('.drop'), 'stream card did not reopen');
+    check(pill('2')?.matches('.ok') && pill('2').textContent === 'Farming', 'missing farming pill');
+    check(pill('1')?.matches('.warn') && pill('1').textContent === 'Dormant', 'missing dormant pill');
+    check(!game('1').textContent.includes('Dormant:'), 'old dormancy line remains');
+    const tip = () => document.getElementById(pill('1').getAttribute('aria-describedby'));
+    pill('1').querySelector('.dot').click();
+    check(tip().textContent.includes('No active event') && tip().textContent.includes('Next check'), 'missing recheck details');
+    fire();
+    check(document.activeElement === pill('1') && getComputedStyle(tip()).display === 'block', 'live update interrupted status details');
+    pill('1').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    check(getComputedStyle(tip()).display === 'none', 'Escape did not dismiss next check');
+    fire();
+    check(getComputedStyle(tip()).display === 'none', 'live update reopened dismissed details');
+    check(writes.length === 2, 'opening status changed game selection or priority');
+    campaign.accountConnected = false;
+    campaign.accountLinkURL = 'https://example.com/link';
+    snapshot.games[0].dormant.reason = 'Game account not linked';
+    snapshot.watching.videoOk = false;
+    fire();
+    filter('Unlinked');
+    check(game('1') && !game('2') && writes.length === 2, 'link filter changed selection');
+    filter('All');
+    check(pill('1').matches('.bad') && pill('1').textContent === 'Not linked', 'missing account warning');
+    check(!game('1').querySelector('.unlinked-note') && game('1').querySelector('a')?.textContent === 'Link account', 'duplicate warning or missing link');
+    game('1').querySelector('a').addEventListener('click', (e) => e.preventDefault());
+    game('1').querySelector('a').click();
+    check(game('1').querySelector('.campaigns') && writes.length === 2, 'link or status click toggled the card');
+    check(!pill('2').matches('.ok'), 'stalled game shown as farming');
+    snapshot.games[0].dormant = null;
+    snapshot.watching = null;
+    snapshot.phase = 'searching';
+    fire();
+    check(pill('2').textContent === 'Queued', 'inactive game still shown as farming');
+    snapshot.paused = true;
+    fire();
+    check(pill('2').textContent === 'Paused', 'paused game still queued');
+    snapshot.games[0].name = 'A game with a very long title that wraps on a phone';
+    snapshot.games[0].dormant = { reason: 'No active event', nextCheckAt: now + 60_000 };
+    fire();
+  });
+  // Drag across a filtered selection. A live event during the gesture must not remove the grip.
+  await page.evaluate(() => {
+    window.sample.games[2].priority = 2;
+    window.sample.games[2].campaigns = [{ name: 'Final', endAt: new Date(Date.now() + 26 * 3600000).toISOString(),
+      drops: [{ name: 'Medal', required: 60, current: 25 }] }];
+    window.sample.games[0].listings = window.sample.games[2].listings;
+    window.sample.games[1].listings = [];
+    window.fireSnapshot();
+  });
+  const clickFilter = (name) => page.getByRole('button', { name, exact: true }).click();
+  await clickFilter('Upcoming');
+  if (await page.locator('[data-id="3"] .urgent').count()) throw new Error('Distant campaign marked urgent');
+  const moveGrip = async (from, to, cancel = false) => {
+    const grip = (id) => page.locator('[data-id="' + id + '"] .grip');
+    await grip(from).scrollIntoViewIfNeeded();
+    const start = await grip(from).boundingBox();
+    const end = await grip(to).boundingBox();
+    await page.mouse.move(start.x + 10, start.y + 10);
+    await page.mouse.down();
+    await page.mouse.move(start.x + 10, start.y + 20);
+    await page.evaluate(() => window.fireSnapshot());
+    await page.mouse.move(end.x + 10, end.y + 10, { steps: 4 });
+    if (cancel) await page.keyboard.press('Escape');
+    await page.mouse.up();
+  };
+  await moveGrip('1', '3', true);
+  if (await page.evaluate(() => window.gameWrites.length !== 2)) throw new Error('Escape did not cancel drag');
+  await moveGrip('1', '3');
+  if (await page.evaluate(() => window.gameWrites.at(-1).join() !== '3,2,1')) throw new Error('Drag changed hidden priority');
+  await moveGrip('1', '3');
+  if (await page.evaluate(() => window.gameWrites.at(-1).join() !== '1,2,3')) throw new Error('Drag upwards failed');
+  await clickFilter('All');
+  const beta = page.getByRole('button', { name: 'Drops for Beta', exact: true });
+  await beta.press('Enter');
+  if (await beta.getAttribute('aria-expanded') !== 'false') throw new Error('Keyboard did not close drops');
+  await beta.press('Space');
+  if (await beta.getAttribute('aria-expanded') !== 'true') throw new Error('Keyboard did not open drops');
+  await page.setViewportSize({ width: 360, height: 800 });
+  if (await page.locator('header').evaluate((el) => el.scrollWidth > el.clientWidth)) throw new Error('Header overflows on phone');
+  await page.getByRole('button', { name: 'Dormant' }).click();
+  await page.getByRole('tooltip').waitFor({ state: 'visible', timeout: 2000 });
+  for (const element of await page.locator('.game-title .pill, .status-tip:visible').all()) {
+    const box = await element.boundingBox();
+    if (!box || box.x < 0 || box.x + box.width > 360) throw new Error('Status overflows mobile viewport');
+  }
+  const phoneCard = page.locator('.game[data-id="2"]');
+  await phoneCard.locator(':scope > img').click();
+  if (await beta.getAttribute('aria-expanded') !== 'false') throw new Error('Phone poster did not close drops');
+  if (await page.locator('.order button:not(.disclosure)').count()) throw new Error('Priority buttons still present');
+  const priority = phoneCard.getByRole('slider', { name: 'Priority for Beta' });
+  await priority.press('ArrowUp');
+  if (await page.evaluate(() => window.gameWrites.at(-1).join() !== '2,1,3')) throw new Error('Keyboard priority move failed');
+  if (!await priority.evaluate((el) => document.activeElement === el)) throw new Error('Handle lost focus after moving');
+  await page.keyboard.press('ArrowDown');
+  if (await page.evaluate(() => window.gameWrites.at(-1).join() !== '1,2,3')) throw new Error('Keyboard priority restore failed');
+  if (await beta.getAttribute('aria-expanded') !== 'false') throw new Error('Reordering expanded drops');
+  if (await page.locator('#games').evaluate((el) => el.scrollWidth > el.clientWidth)) throw new Error('Games overflow on phone');
+  console.log('Dashboard checks passed.');
+} finally {
+  await browser.close();
+}

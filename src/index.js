@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { DATA_DIR, VERSION, loadConfig, loadRuntime, saveConfig } from './config.js';
+import { Catalog, groupListings, mergeDrops } from './catalog.js';
 import { Farmer } from './farmer.js';
 import { ActivityLog } from './activity.js';
 import { History } from './history.js';
@@ -11,6 +12,7 @@ import { createWebhook } from './webhook.js';
 
 const config = loadConfig();
 const runtime = loadRuntime(config);
+let gamesRevision = 0;
 const store = new Store();
 store.seedGames(config.games);
 const history = new History(path.join(DATA_DIR, 'history.json'));
@@ -50,7 +52,9 @@ const webhook = createWebhook({
   notifyKickstart: runtime.discordNotifyKickstart,
   log,
 });
+const catalog = runtime.dropsAlerts ? new Catalog({ file: path.join(DATA_DIR, 'dropsalerts.json'), log }) : null;
 const farmer = new Farmer({
+  catalog,
   browser,
   store,
   config,
@@ -76,6 +80,25 @@ const farmer = new Farmer({
 });
 store.onChange = () => broadcast();
 
+let hadCatalog = false;
+async function refreshCatalog() {
+  const added = await catalog.refresh();
+  const entries = catalog.listings();
+  store.setListings(entries);
+  const available = entries.length > 0;
+  const changedSource = hadCatalog !== available;
+  hadCatalog = available;
+  const selected = added.filter((c) => config.games.some((g) => g.id === c.gameId));
+  if (selected.length) {
+    for (const c of selected) log(`New DropsAlerts listing for ${c.gameName}: ${c.name}.`);
+    if (runtime.discordNotifyCampaigns) void webhook.sendCampaigns(selected);
+  }
+  if ((selected.length || changedSource) && ['idle', 'dormant', 'blocked'].includes(farmer.phase)) {
+    farmer.wake({ refresh: true });
+  }
+  broadcast();
+}
+
 // Saved with the game so games without an event keep their picture after a restart.
 function boxArt(url) {
   return typeof url === 'string' && url.startsWith('https://static-cdn.jtvnw.net/') ? url : undefined;
@@ -84,6 +107,7 @@ function boxArt(url) {
 function addGameToConfig(game) {
   if (config.games.some((g) => g.id === game.id)) return log(`${game.name} is already selected.`);
   config.games.push(game);
+  gamesRevision++;
   store.seedGames([game]);
   saveConfig(config);
   log(`Added ${game.name}.`);
@@ -92,36 +116,48 @@ function addGameToConfig(game) {
 function snapshot() {
   const now = Date.now();
   const selected = new Map(config.games.map((g, i) => [g.id, i]));
-  const gameIds = new Set([...config.games.map((g) => g.id)]);
+  const entries = catalog?.listings(now) ?? [];
+  const byId = new Map(entries.map((c) => [c.id, c]));
+  const listings = groupListings(entries, store, now);
+  const gameIds = new Set([...selected.keys(), ...listings.keys()]);
   for (const c of store.campaigns.values()) if (c.gameId && store.isActive(c, now)) gameIds.add(c.gameId);
 
   const games = [...gameIds].map((id) => {
+    const publicCampaigns = listings.get(id) ?? [];
+    const farmable = new Set(store.farmableCampaigns(id, now).map((c) => c.id));
     const game = store.games.get(id) ?? config.games.find((g) => g.id === id) ?? { id };
     const campaigns = [...store.campaigns.values()]
       .filter((c) => c.gameId === id && store.isActive(c, now))
       .sort((a, b) => Date.parse(a.endAt ?? 0) - Date.parse(b.endAt ?? 0))
-      .map((c) => ({
-        id: c.id,
-        name: c.name,
-        endAt: c.endAt,
-        accountConnected: c.accountConnected,
-        accountLinkURL: c.accountLinkURL,
-        allowedChannels: c.allow?.enabled ? c.allow.channels.length : 0,
-        detailsLoaded: c.dropIds.length > 0,
-        drops: store.campaignDrops(c).map((d) => ({
-          id: d.id,
-          name: d.benefit ?? d.name,
-          image: d.image,
-          current: d.current ?? 0,
-          required: d.required ?? 0,
-          claimed: d.claimed,
-        })),
-      }));
+      .map((c) => {
+        const match = byId.get(c.id);
+        const listing = match?.gameId === id ? match : null;
+        const inventory = store.campaignDrops(c).map((d) => ({
+          id: d.id, name: d.benefit ?? d.name, image: d.image,
+          current: d.current ?? 0, required: d.required, subs: d.subs, claimed: d.claimed,
+        }));
+        const drops = mergeDrops(listing, inventory);
+        return {
+          id: c.id, name: c.name, endAt: c.endAt,
+          farmable: farmable.has(c.id),
+          accountConnected: c.accountConnected,
+          accountLinkURL: c.accountLinkURL,
+          allowedChannels: c.allow?.enabled ? c.allow.channels.length : 0,
+          restricted: c.allow == null && listing?.restricted,
+          detailsLoaded: drops.length > 0,
+          drops,
+        };
+      });
     const saved = config.games.find((g) => g.id === id);
     return {
       id,
-      name: game.name ?? id,
-      boxArtURL: game.boxArtURL ?? saved?.boxArtURL,
+      name: game.name ?? publicCampaigns[0]?.gameName ?? id,
+      boxArtURL: game.boxArtURL ?? saved?.boxArtURL ?? publicCampaigns[0]?.boxArtURL,
+      // Only selected games need reward artwork and requirements on every event.
+      listings: publicCampaigns.map(({ id: campaignId, name, start, end, restricted, drops }) => ({
+        id: campaignId, name, start, end, restricted, upcoming: start > now,
+        drops: selected.has(id) ? drops : undefined,
+      })),
       priority: selected.get(id) ?? null,
       dormant: farmer.dormant.get(id) ?? null,
       kickstart: farmer.kickstarts.get(id) ?? null,
@@ -147,6 +183,9 @@ function snapshot() {
       pageHidden: w.pageHidden,
     },
     campaignsRefused: farmer.campaignsRefused,
+    gamesRevision,
+    inventoryError: farmer.inventoryError,
+    catalog: catalog && { status: catalog.status(), checkedAt: catalog.checkedAt },
     probing: farmer.probing && {
       gameId: farmer.probing.gameId,
       gameName: gameName(farmer.probing.gameId),
@@ -171,13 +210,16 @@ function snapshot() {
 const actions = {
   games(body) {
     if (!Array.isArray(body.games)) throw new Error('games must be a list');
-    config.games = body.games
+    const games = body.games
       .filter((g) => g && typeof g.id === 'string')
       .map((g) => ({ id: g.id, name: String(g.name ?? store.games.get(g.id)?.name ?? g.id), boxArtURL: boxArt(g.boxArtURL) }));
-    store.seedGames(config.games);
-    saveConfig(config);
+    saveConfig({ ...config, games });
+    config.games = games;
+    gamesRevision++;
+    store.seedGames(games);
     log(config.games.length ? `Farming order: ${config.games.map((g) => g.name).join(' → ')}` : 'No games selected.');
     farmer.wake({ refresh: true });
+    return { gamesRevision };
   },
   async searchgames(body) {
     const term = String(body.term ?? '').trim().slice(0, 80);
@@ -265,5 +307,13 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
   });
 }
 
-await browser.start();
+// Resolve the first discovery source before the farmer decides whether a
+// Twitch fallback is needed. Browser startup runs concurrently with the request.
+async function pollCatalog() {
+  await refreshCatalog();
+  const wait = Math.max(1000, Math.min(2_147_483_647, catalog.nextCheck - Date.now()));
+  setTimeout(pollCatalog, wait).unref();
+}
+if (catalog) setInterval(broadcast, 60_000).unref();
+await Promise.all([browser.start(), catalog && pollCatalog()]);
 farmer.run();

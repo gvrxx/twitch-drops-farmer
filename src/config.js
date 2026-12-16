@@ -52,6 +52,8 @@ export function loadRuntime(config) {
     headless: process.env.HEADLESS ? process.env.HEADLESS === 'true' : config.headless,
     browserChannel: process.env.BROWSER_CHANNEL || defaultBrowserChannel(),
     browserViewPort: Number(process.env.BROWSER_VIEW_PORT) || null,
+    dropsAlerts: (process.env.DROPS_ALERTS ?? 'true').trim().toLowerCase() !== 'false',
+    discordNotifyCampaigns: (process.env.DISCORD_NOTIFY_CAMPAIGNS ?? 'false').trim().toLowerCase() === 'true',
     discordWebhookUrl: (process.env.DISCORD_WEBHOOK_URL ?? '').trim(),
     discordNotifyClaims: (process.env.DISCORD_NOTIFY_CLAIMS ?? 'true').trim().toLowerCase() !== 'false',
     discordNotifyKickstart: (process.env.DISCORD_NOTIFY_KICKSTART ?? 'false').trim().toLowerCase() === 'true',
@@ -60,5 +62,6 @@ export function loadRuntime(config) {
 
 export function saveConfig(config) {
   fs.mkdirSync(DATA_DIR, { recursive: true });
-  fs.writeFileSync(CONFIG_PATH, JSON.stringify(config, null, 2) + '\n');
+  fs.writeFileSync(CONFIG_PATH + '.tmp', JSON.stringify(config, null, 2) + '\n');
+  fs.renameSync(CONFIG_PATH + '.tmp', CONFIG_PATH);
 }

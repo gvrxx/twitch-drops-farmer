@@ -88,8 +88,11 @@ test('current-session and websocket progress update the drop', () => {
 test('drops that cannot finish before the campaign ends are not pending', () => {
   const store = seeded();
   const c1 = store.campaigns.get('c1');
+  store.campaigns.delete('c2'); // isolate the linked campaign
   c1.endAt = new Date(Date.now() + 10 * 60_000).toISOString(); // 10 min left, 40 min needed
   assert.equal(store.pendingDrops(c1).length, 0);
+  assert.equal(store.dormantReason(c1.gameId), 'Not enough time left');
+  assert.equal(store.farmableCampaigns(c1.gameId).length, 0);
 });
 
 test('live streams from a drops directory listing are recorded', () => {
@@ -210,4 +213,12 @@ test('sidebar followed streams outside Game.streams do not pollute directory str
     },
   });
   assert.equal(store.streams.size, 0);
+});
+
+test('only inventory results count as successful reads, including empty results', () => {
+  const store = seeded();
+  store.ingest({ data: { currentUser: { inventory: null } } });
+  assert.equal(store.inventoryReads, 0);
+  store.ingest({ data: { currentUser: { inventory: { dropCampaignsInProgress: [] } } } });
+  assert.equal(store.inventoryReads, 1);
 });

@@ -11,7 +11,7 @@ const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'drops-smoke-'));
 const port = 8499;
 
 const app = spawn(process.execPath, [path.join(root, 'src', 'index.js')], {
-  env: { ...process.env, DATA_DIR: dataDir, PORT: String(port), HEADLESS: process.env.HEADLESS ?? 'true' },
+  env: { ...process.env, DROPS_ALERTS: 'false', DISCORD_WEBHOOK_URL: '', DATA_DIR: dataDir, PORT: String(port), HEADLESS: process.env.HEADLESS ?? 'true' },
   stdio: 'inherit',
 });
 

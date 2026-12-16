@@ -4,6 +4,8 @@
 // operations or reshuffled queries keep working.
 
 export class Store {
+  #listings = new Map();
+  inventoryReads = 0; // successful inventory payloads, including an empty inventory
   campaigns = new Map(); // id -> campaign
   drops = new Map(); // id -> drop
   games = new Map(); // id -> { id, name, slug, boxArtURL }
@@ -14,6 +16,38 @@ export class Store {
   rewards = new Map(); // benefit id -> time last awarded, from the inventory's claimed list
   refusals = new Map(); // data path Twitch refused with a failed integrity check -> when it last did
   onChange = () => {};
+
+  // Only enrich campaigns actually observed on Twitch. A public listing alone
+  // cannot create a personal drop, claim, account link or progress record.
+  setListings(entries) {
+    this.#listings = new Map(entries.map((c) => [c.id, c]));
+    for (const campaign of this.campaigns.values()) this.#fillMetadata(campaign);
+  }
+
+  #fillMetadata(campaign) {
+    const listing = this.#listings.get(campaign.id);
+    if (!listing || (campaign.gameId && campaign.gameId !== listing.gameId)) return;
+    campaign.gameId ??= listing.gameId;
+    campaign.name ??= listing.name;
+    campaign.startAt ??= new Date(listing.start).toISOString();
+    campaign.endAt ??= new Date(listing.end).toISOString();
+    this.seedGames([{ id: listing.gameId, name: listing.gameName, boxArtURL: listing.boxArtURL }]);
+    for (const d of this.campaignDrops(campaign)) {
+      const match = listing.drops.find((item) => item.id === d.id);
+      if (!match) continue;
+      if (match.minutes || match.subs) d.required ??= match.minutes;
+      d.subs ??= match.subs;
+    }
+  }
+
+  channelRule(campaign) {
+    if (campaign.allow) return campaign.allow;
+    const listing = this.#listings.get(campaign.id);
+    if (listing?.gameId === campaign.gameId && listing?.restricted) {
+      return { enabled: true, channels: listing.channels };
+    }
+    return null;
+  }
 
   ingest(json) {
     this.#walk(json, null);
@@ -66,6 +100,7 @@ export class Store {
     if (!node || typeof node !== 'object') return;
 
     const type = node.__typename;
+    if (Array.isArray(node.currentUser?.inventory?.dropCampaignsInProgress)) this.inventoryReads++;
     // Twitch answers some requests from automated browsers with this error instead of data.
     if (Array.isArray(node.errors)) {
       for (const e of node.errors) {
@@ -155,6 +190,7 @@ export class Store {
       next.dropIds = c.timeBasedDrops.map((d) => d.id);
       for (const d of c.timeBasedDrops) this.#mergeDrop(d, c.id);
     }
+    this.#fillMetadata(next);
     this.campaigns.set(c.id, next);
   }
 
@@ -166,6 +202,7 @@ export class Store {
       campaignId: campaignId ?? prev.campaignId,
       name: d.name ?? prev.name,
       required: d.requiredMinutesWatched ?? prev.required,
+      subs: d.requiredSubs ?? prev.subs,
       startAt: d.startAt ?? prev.startAt,
       endAt: d.endAt ?? prev.endAt,
       benefit: benefit?.name ?? prev.benefit,
@@ -227,6 +264,9 @@ export class Store {
   dormantReason(gameId, now = Date.now()) {
     const active = [...this.campaigns.values()].filter((c) => c.gameId === gameId && this.isActive(c, now));
     if (active.length === 0) return 'No active event';
+    const unfinished = active.filter((c) => c.accountConnected !== false)
+      .flatMap((c) => this.campaignDrops(c)).some((d) => !d.claimed && d.current < d.required);
+    if (unfinished) return 'Not enough time left';
     return active.some((c) => c.accountConnected === false) ? 'Game account not linked' : 'All drops earned';
   }
 
@@ -246,7 +286,8 @@ export class Store {
   }
 
   channelAllowed(campaign, login) {
-    return !campaign.allow?.enabled || campaign.allow.channels.includes(login);
+    const rule = this.channelRule(campaign);
+    return !rule?.enabled || rule.channels.includes(login);
   }
 
   progressSum(gameId) {

@@ -123,3 +123,16 @@ test('retries once on HTTP 429 and swallows background errors while sendTest thr
   assert.ok(logs.some((l) => l.level === 'warn'));
   await assert.rejects(() => failingWebhook.sendTest(), /500/);
 });
+
+test('campaign alerts batch public listings and disable Discord mentions', async () => {
+  const sent = [];
+  const webhook = createWebhook({
+    url: 'https://discord.com/api/webhooks/123/abc',
+    fetchImpl: async (_, opts) => { sent.push(JSON.parse(opts.body)); return new Response(); },
+  });
+  await webhook.sendCampaigns([{ gameName: 'Example', name: '@everyone' }, { gameName: 'Beta', name: 'Weekend' }]);
+  assert.equal(sent.length, 1);
+  assert.deepEqual(sent[0].allowed_mentions.parse, []);
+  assert.match(sent[0].embeds[0].description, /Beta — Weekend/);
+  assert.doesNotMatch(sent[0].embeds[0].description, /@everyone/);
+});
