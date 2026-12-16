@@ -11,7 +11,27 @@ try {
   await page.addInitScript(() => {
     window.EventSource = class { constructor() { window.stream = this; } };
   });
+  await page.emulateMedia({ colorScheme: 'light' });
   await page.goto('http://dashboard.test/');
+  const themeButton = (name) => page.getByRole('button', { name: name + ' theme', exact: true });
+  async function checkTheme(choice, expected) {
+    // The browser delivers changes to prefers-color-scheme on the next rendering cycle.
+    await page.waitForFunction((scheme) => getComputedStyle(document.documentElement).colorScheme === scheme,
+      expected, { timeout: 2000 });
+    if (await themeButton(choice).getAttribute('aria-pressed') !== 'true') throw new Error(choice + ' theme not marked active');
+  }
+  await checkTheme('Dark', 'dark');
+  await themeButton('Light').click();
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.reload();
+  await checkTheme('Light', 'light');
+  await themeButton('System').click();
+  await checkTheme('System', 'dark');
+  await page.emulateMedia({ colorScheme: 'light' });
+  await checkTheme('System', 'light');
+  await themeButton('Dark').press('Enter');
+  await page.reload();
+  await checkTheme('Dark', 'dark');
   await page.evaluate(async () => {
     const check = (condition, message) => { if (!condition) throw new Error(message); };
     const game = (id) => document.querySelector('[data-id="' + id + '"]');
@@ -150,6 +170,7 @@ try {
   await beta.press('Space');
   if (await beta.getAttribute('aria-expanded') !== 'true') throw new Error('Keyboard did not open drops');
   await page.setViewportSize({ width: 360, height: 800 });
+  if (await page.locator('header').evaluate((el) => el.scrollWidth > el.clientWidth)) throw new Error('Header overflows on phone');
   await page.getByRole('button', { name: 'Dormant' }).click();
   await page.getByRole('tooltip').waitFor({ state: 'visible', timeout: 2000 });
   for (const element of await page.locator('.game-title .pill, .status-tip:visible').all()) {

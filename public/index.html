@@ -5,27 +5,51 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Drops Farmer</title>
 <link rel="icon" href="/icon.png">
+<script>
+  // Resolve the palette before first paint, even if storage is unavailable.
+  const systemDark = window.matchMedia?.('(prefers-color-scheme: dark)');
+  let theme = 'dark';
+  try {
+    const saved = localStorage.getItem('dashboardTheme');
+    if (['dark', 'light', 'system'].includes(saved)) theme = saved;
+  } catch {}
+  function applyTheme() {
+    document.documentElement.dataset.theme = theme === 'system' ? (systemDark?.matches ? 'dark' : 'light') : theme;
+  }
+  applyTheme();
+  systemDark?.addEventListener('change', applyTheme);
+</script>
 <style>
   :root {
-    --bg: #f6f5f8; --panel: #ffffff; --text: #18161d; --muted: #6b6775; --line: #e4e1ea;
-    --accent: #7c4dff; --accent-soft: #efe9ff; --ok: #1f9d55; --warn: #c27c0e; --bad: #d64545;
-    --bar: #ece9f2;
+    color-scheme: dark;
+    --bg: #111015; --panel: #1b1a21; --text: #ecebf0; --muted: #a39fae; --line: #2c2a34;
+    --accent: #a68bff; --accent-soft: #2a2340; --ok: #4ccb84; --warn: #e3a84a; --bad: #f37575;
+    --bar: #2a2833; --on-accent: #1b103a;
   }
-  @media (prefers-color-scheme: dark) {
-    :root { --bg: #111015; --panel: #1b1a21; --text: #ecebf0; --muted: #9a96a6; --line: #2c2a34;
-      --accent: #a68bff; --accent-soft: #2a2340; --ok: #4ccb84; --warn: #e3a84a; --bad: #ef6b6b; --bar: #2a2833; }
+  :root[data-theme="light"] {
+    color-scheme: light;
+    --bg: #f6f5f8; --panel: #ffffff; --text: #18161d; --muted: #65616f; --line: #e4e1ea;
+    --accent: #6737d5; --accent-soft: #efe9ff; --ok: #136c3a; --warn: #825400; --bad: #b3202e;
+    --bar: #ece9f2; --on-accent: #fff;
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
   main { max-width: 980px; margin: 0 auto; padding: 24px 16px 48px; }
   header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 20px; }
-  h1 { font-size: 20px; margin: 0; flex: 1; }
+  .stream-actions { display: flex; gap: 8px; }
+  h1 { font-size: 20px; margin: 0; flex: 1; white-space: nowrap; }
+  .themes { display: flex; padding: 3px; border: 1px solid var(--line); background: var(--panel); border-radius: 10px; }
+  .themes button { display: grid; place-items: center; padding: 0; width: 32px; height: 30px;
+    background: transparent; color: var(--muted); border: 0; border-radius: 7px; }
+  .themes button:hover { color: var(--text); background: var(--bar); }
+  .themes button[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); }
+  .themes svg { width: 17px; height: 17px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
   h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 28px 0 10px; }
   button { font: inherit; border: 1px solid var(--line); background: var(--panel); color: var(--text); border-radius: 8px; padding: 6px 12px; cursor: pointer; }
   button:hover, a.button:hover { border-color: var(--accent); }
   a.button { font: inherit; border: 1px solid var(--line); background: var(--panel); color: var(--text); border-radius: 8px; padding: 6px 12px; text-decoration: none; }
   a.button[hidden] { display: none; }
-  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
   .pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-weight: 600; font-size: 12px; }
   .pill.ok { color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
   .pill.warn { color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent); }
@@ -79,17 +103,9 @@
   .game-meta { margin-top: 4px; font-size: 13px; }
   .game-title .pill { border: 0; white-space: nowrap; }
   .game-title .pill.neutral { background: var(--bar); color: var(--muted); }
-  .game-title .pill.warn { color: #806000; background: #fff3bd; }
-  .game-title .warn .dot { background: #e8ba18; }
-  @media (prefers-color-scheme: light) {
-    .game-title .pill.ok { color: #136c3a; }
-    .game-title .pill.bad { color: #b3202e; }
-    .game-title .pill.neutral { color: #5c5767; }
-  }
-  @media (prefers-color-scheme: dark) {
-    .game-title .pill.warn { color: #f2cf53; background: rgb(242 207 83 / .14); }
-    .game-title .warn .dot { background: currentColor; }
-  }
+  .game-title .pill.warn { color: #f2cf53; background: rgb(242 207 83 / .14); }
+  [data-theme="light"] .game-title .pill.warn { color: #806000; background: #fff3bd; }
+  [data-theme="light"] .game-title .warn .dot { background: #e8ba18; }
   .status-tip { display: none; position: absolute; z-index: 4; left: 0; top: calc(100% + 5px);
     width: max-content; max-width: 100%; padding: 8px 12px; font-size: 13px; border-radius: 8px;
     background: var(--panel); border: 1px solid var(--line); box-shadow: 0 4px 16px rgb(0 0 0 / .2); }
@@ -146,6 +162,12 @@
   .version { font-size: 12px; font-weight: 500; color: var(--muted); text-decoration: none; margin-left: 4px; }
   .version:hover { text-decoration: underline; }
   @media (max-width: 560px) {
+    header { gap: 10px 8px; justify-content: space-between; }
+    .stream-actions { width: 100%; }
+    .stream-actions button { flex: 1; }
+    .themes { order: -1; }
+    h1 { order: -2; font-size: 18px; }
+    .version { font-size: 11px; }
     .game, .other-games .game { grid-template-columns: auto 60px minmax(0, 1fr); gap: 8px; padding: 10px; }
     .game input { margin: 0; }
     .kickstart-text { min-width: 0; flex-basis: 100%; }
@@ -171,8 +193,21 @@
     <a id="view" class="button" target="_blank" rel="noopener" hidden>Browser view</a>
     <button id="signindone" hidden>Done signing in</button>
     <button id="testwebhook" hidden>Test Discord</button>
-    <button id="refresh">Refresh now</button>
-    <button id="pause" class="primary">Pause</button>
+    <div class="stream-actions">
+      <button id="refresh">Refresh now</button>
+      <button id="pause" class="primary">Pause</button>
+    </div>
+    <div id="themes" class="themes" role="group" aria-label="Dashboard theme">
+      <button data-theme-choice="dark" aria-label="Dark theme" title="Dark theme">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10Z"/></svg>
+      </button>
+      <button data-theme-choice="light" aria-label="Light theme" title="Light theme">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>
+      </button>
+      <button data-theme-choice="system" aria-label="System theme" title="Follow system theme">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M12 18v3m-4 0h8"/></svg>
+      </button>
+    </div>
   </header>
 
   <section class="card now" id="now"></section>
@@ -206,6 +241,17 @@
 <script>
   let state = null;
   const $ = (id) => document.getElementById(id);
+  const themeButtons = $('themes').querySelectorAll('button');
+  function markTheme() {
+    for (const button of themeButtons) button.setAttribute('aria-pressed', button.dataset.themeChoice === theme);
+  }
+  markTheme();
+  for (const button of themeButtons) button.onclick = () => {
+    theme = button.dataset.themeChoice;
+    applyTheme();
+    markTheme();
+    try { localStorage.setItem('dashboardTheme', theme); } catch {}
+  };
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const safeUrl = (u) => (/^https:\/\//.test(u ?? '') ? esc(u) : '');
   const ago = (t) => { if (!t) return 'never'; const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'just now' : `${m} min ago`; };

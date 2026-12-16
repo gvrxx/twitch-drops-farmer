@@ -301,6 +301,7 @@ The app's browser uses its own profile, so your normal browsers, bookmarks and l
 
 | Control | What it does |
 | --- | --- |
+| **Theme** | The dashboard starts in dark mode. Choose the moon for Dark, the sun for Light or the monitor for System to follow your device. Each browser remembers its own choice. |
 | Checkbox | Choose which games to farm. The number before a selected game is its place in the farming order. |
 | **Farm first** | **The campaign ending soonest** (default) farms the game whose campaign ends first, and the ↑/↓ arrows only break ties. **My order (↑↓)** farms the games in the order you set with the arrows. |
 | **Search box** | Finds any Twitch game as you type, including games with no event, and adds the one you pick. Results show whether a game has drops right now. |
