@@ -171,19 +171,27 @@ export class TwitchBrowser extends EventEmitter {
     this.inventoryConfirmed = this.store.inventoryReads > before;
   }
 
-  // Clicks every "Claim" button on the inventory page. Returns how many were clicked.
+  // Clicks every "Claim" button on the already loaded inventory page. Returns how many clicks
+  // worked, which doesn't yet mean Twitch accepted them.
   async claimAll() {
-    await this.loadInventory();
-    let claimed = 0;
+    let clicked = 0;
+    let failed = 0;
     for (let i = 0; i < 25; i++) {
-      const button = this.helper.getByRole('button', { name: /^claim/i }).first();
+      // Buttons that couldn't be clicked stay on the page; skip past them.
+      const button = this.helper.getByRole('button', { name: /^claim/i }).nth(failed);
       if (!(await button.isVisible().catch(() => false))) break;
-      await button.click({ timeout: 5000 }).catch(() => {});
-      claimed++;
+      try {
+        await button.click({ timeout: 5000 });
+        clicked++;
+      } catch {
+        failed++;
+        continue;
+      }
       await this.helper.waitForTimeout(2500);
     }
-    if (claimed) await this.loadInventory();
-    return claimed;
+    if (failed) this.log(`Couldn't click ${failed} Claim button${failed > 1 ? 's' : ''}. Will retry at the next inventory check.`, 'warn');
+    if (clicked) await this.loadInventory();
+    return clicked;
   }
 
   // Live, drops-enabled streams for a game, most viewers first.

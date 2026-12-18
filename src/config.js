@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { SavedFile, isRecord } from './files.js';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // Where config.json and the browser profile live (a mounted volume in Docker).
@@ -23,14 +24,19 @@ const DEFAULTS = {
   farmOrder: 'ending', // 'ending': campaign ending soonest first; 'priority': the order of config.games
 };
 
-export function loadConfig() {
-  let saved = {};
-  try {
-    saved = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8'));
-  } catch (err) {
-    if (err.code !== 'ENOENT') console.warn(`Ignoring unreadable config.json: ${err.message}`);
-  }
-  return { ...DEFAULTS, ...saved };
+let settings;
+
+export function loadConfig(warn) {
+  settings = new SavedFile(CONFIG_PATH, warn);
+  const saved = settings.load(data => {
+    if (!Object.hasOwn(data, 'games')) return false;
+    const games = Array.isArray(data.games) ? data.games : [];
+    const valid = games.filter(g => isRecord(g) && (typeof g.id === 'string' ? g.id.length > 0 : Number.isFinite(g.id)));
+    const damaged = !Array.isArray(data.games) || valid.length !== games.length;
+    data.games = valid.map(g => ({ ...g, id: String(g.id), name: String(g.name ?? g.id) }));
+    return damaged;
+  });
+  return { ...DEFAULTS, games: [], ...saved };
 }
 
 // Twitch can refuse logins from the bundled Chromium, so prefer an installed
@@ -61,7 +67,5 @@ export function loadRuntime(config) {
 }
 
 export function saveConfig(config) {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-  fs.writeFileSync(CONFIG_PATH + '.tmp', JSON.stringify(config, null, 2) + '\n');
-  fs.renameSync(CONFIG_PATH + '.tmp', CONFIG_PATH);
+  settings.save(config);
 }

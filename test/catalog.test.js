@@ -59,6 +59,28 @@ test('matching Twitch campaign takes precedence and public data never changes pr
   assert.equal(store.drops.size, 1);
 });
 
+test('catalogue corrections update the schedule until Twitch supplies its own requirements', () => {
+  const store = new Store();
+  const update = (minutes) => store.setListings(parseCatalog(feed({ ...campaign,
+    timeBasedDrops: [{ id: 'a', name: 'Cap', requiredMinutesWatched: minutes }] })));
+  update(10);
+  store.ingest({ id: 'one', timeBasedDrops: [{ id: 'a', self: { currentMinutesWatched: 10 } }] });
+  assert.equal(store.farmableCampaigns('88', start).length, 0);
+  assert.deepEqual([...update(30)], ['88']);
+  assert.equal(update(30).size, 0);
+  assert.equal(store.farmableCampaigns('88', start).length, 1);
+  assert.equal(store.drops.get('a').required, 30);
+  store.setListings([]);
+  assert.equal(store.drops.get('a').required, undefined);
+  update(30);
+  store.ingest({ id: 'one', timeBasedDrops: [{ id: 'a', requiredMinutesWatched: 30 }] });
+  assert.equal(update(5).size, 0);
+  assert.equal(store.drops.get('a').required, 30);
+  store.applyProgress('a', 11, 40);
+  update(20);
+  assert.equal(store.drops.get('a').required, 40);
+});
+
 test('anonymous single-flight refresh, 5-minute cadence and persisted notification baseline', async (t) => {
   const env = setup(t);
   const c = env.create();
@@ -222,4 +244,57 @@ test('partial inventory gains missing metadata and channel restrictions without 
   assert.equal(store.channelAllowed(result, 'good'), true);
   store.ingest({ id: 'one', __typename: 'DropCampaign', allow: { isEnabled: false } });
   assert.equal(store.channelAllowed(store.campaigns.get('one'), 'other'), true);
+});
+
+test('failed check and provider cooldown survive restart without replacing the last good feed', async t => {
+  const env = setup(t);
+  const c = env.create();
+  await c.refresh();
+  env.time += 5 * minute;
+  env.response = () => new Response(null, { status: 429, headers: { 'Retry-After': '3600' } });
+  await c.refresh();
+  const restarted = env.create();
+  assert.equal(restarted.status(), 'cached');
+  assert.equal(restarted.snapshot().checkedAt, start);
+  assert.equal(restarted.snapshot().checks[0].failed, true);
+  assert.equal(restarted.listings().length, 2);
+  env.time += 59 * minute;
+  await restarted.refresh();
+  await assert.rejects(restarted.refresh({ manual: true }), /wait/i);
+  assert.equal(env.requests.length, 2);
+  env.time += minute;
+  env.response = () => Response.json(feed(campaign, next));
+  assert.deepEqual((await restarted.refresh()).map(e => e.id), ['two']);
+  assert.equal(env.create().status(), 'ready');
+});
+
+test('a failed first manual check keeps its cooldown and history without a feed', async t => {
+  const env = setup(t);
+  env.response = () => new Response(null, { status: 503 });
+  await env.create().refresh({ manual: true });
+  const restarted = env.create();
+  assert.equal(restarted.status(), 'unavailable');
+  assert.equal(restarted.snapshot().checks[0].manual, true);
+  await assert.rejects(restarted.refresh({ manual: true }), /wait/i);
+  await restarted.refresh();
+  assert.equal(env.requests.length, 1);
+  env.time += 30_000;
+  env.response = () => Response.json(feed(campaign));
+  assert.deepEqual(await restarted.refresh({ manual: true }), []);
+  assert.equal(env.create().snapshot().checks.length, 2);
+});
+
+test('cache expiry never shortens a longer retry interval', async t => {
+  const env = setup(t);
+  const c = env.create();
+  await c.refresh();
+  env.time += 5 * minute;
+  env.response = () => new Response(null, { status: 503, headers: { 'Retry-After': iso(1600) } });
+  await c.refresh();
+  env.time = start + 1500 * minute;
+  const restarted = env.create();
+  assert.equal(restarted.listings().length, 0);
+  await restarted.refresh();
+  assert.equal(env.requests.length, 2);
+  await assert.rejects(restarted.refresh({ manual: true }), /wait/i);
 });

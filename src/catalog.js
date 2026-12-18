@@ -67,6 +67,7 @@ export class Catalog {
   checkedAt = 0;
   nextCheck = 0;
   unavailable = false;
+  #feed;
   #seen = new Map();
   #busy = false;
   #discoveries = [];
@@ -84,14 +85,19 @@ export class Catalog {
       if (Array.isArray(cache.checks)) {
         this.#checks = cache.checks.filter((c) => Number.isFinite(c?.at) && c.at <= now()).slice(0, 12);
         const last = this.#checks[0];
+        this.unavailable = last?.failed === true;
         if (last?.manual) this.#manualAt = last.at + MANUAL_DELAY;
+        // A provider deadline can outlive the cached listings, even on first load.
+        if (last && Number.isFinite(cache.nextCheck)) this.nextCheck = cache.nextCheck;
+        if (last && Number.isFinite(cache.manualAt)) this.#manualAt = Math.max(this.#manualAt, cache.manualAt);
       }
       if (!Number.isFinite(cache.checkedAt) || cache.checkedAt > now() || now() - cache.checkedAt > MAX_AGE) return;
       const entries = parseCatalog(cache.feed);
       this.#seen = new Map(cache.seen);
+      this.#feed = cache.feed;
       this.entries = entries;
       this.checkedAt = cache.checkedAt;
-      this.nextCheck = this.checkedAt + INTERVAL;
+      this.nextCheck = Math.max(this.nextCheck, this.checkedAt + INTERVAL);
     } catch (err) {
       if (err.code !== 'ENOENT') log('Ignoring unreadable DropsAlerts cache.', 'warn');
     }
@@ -164,15 +170,7 @@ export class Catalog {
       this.entries = entries;
       this.checkedAt = now;
       this.unavailable = false;
-      try {
-        fs.mkdirSync(path.dirname(this.file), { recursive: true });
-        fs.writeFileSync(this.file + '.tmp', JSON.stringify({
-          checkedAt: now, feed, seen: [...this.#seen], discoveries: this.#discoveries, checks: this.#checks,
-        }));
-        fs.renameSync(this.file + '.tmp', this.file);
-      } catch {
-        this.log('Could not save DropsAlerts cache. Using the in-memory list.', 'warn');
-      }
+      this.#feed = feed;
       return added;
     } catch (err) {
       record({ failed: true });
@@ -181,8 +179,32 @@ export class Catalog {
       return [];
     } finally {
       this.#busy = false;
+      // Persist failed attempts too, without advancing the last successful scan.
+      try {
+        fs.mkdirSync(path.dirname(this.file), { recursive: true });
+        fs.writeFileSync(this.file + '.tmp', JSON.stringify({
+          checkedAt: this.checkedAt, feed: this.#feed, seen: [...this.#seen],
+          discoveries: this.#discoveries, checks: this.#checks,
+          nextCheck: this.nextCheck, manualAt: this.#manualAt,
+        }));
+        fs.renameSync(this.file + '.tmp', this.file);
+      } catch {
+        this.log('Could not save DropsAlerts cache. Using the in-memory list.', 'warn');
+      }
     }
   }
+}
+
+// Earliest feasible public watch window, without assuming any personal progress.
+export function publicWatchFrom(c, now) {
+  let next = Infinity;
+  for (const d of c.drops) {
+    const from = Math.max(now, c.start, d.start ?? c.start);
+    if (!d.subs && d.minutes > 0 && Math.min(d.end ?? c.end, c.end) - from >= d.minutes * MINUTE) {
+      next = Math.min(next, from);
+    }
+  }
+  return next;
 }
 
 // Keep the catalogue's reward order. Only an exact ID match can carry personal

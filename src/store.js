@@ -1,3 +1,5 @@
+import { publicWatchFrom } from './catalog.js';
+
 // Collects Drops data out of the GraphQL responses that Twitch's own web pages
 // make. We never call Twitch's private API ourselves; we only read what the
 // site already loads, matching objects by their __typename so that renamed
@@ -16,12 +18,22 @@ export class Store {
   rewards = new Map(); // benefit id -> time last awarded, from the inventory's claimed list
   refusals = new Map(); // data path Twitch refused with a failed integrity check -> when it last did
   onChange = () => {};
+  onAccountChange = () => {};
 
   // Only enrich campaigns actually observed on Twitch. A public listing alone
   // cannot create a personal drop, claim, account link or progress record.
   setListings(entries) {
     this.#listings = new Map(entries.map((c) => [c.id, c]));
-    for (const campaign of this.campaigns.values()) this.#fillMetadata(campaign);
+    const changed = new Set();
+    for (const campaign of this.campaigns.values()) {
+      this.#fillMetadata(campaign);
+      for (const drop of this.campaignDrops(campaign)) {
+        const previous = drop.required;
+        this.#updateRequirements(drop);
+        if (previous !== drop.required) changed.add(campaign.gameId);
+      }
+    }
+    return changed;
   }
 
   #fillMetadata(campaign) {
@@ -32,12 +44,19 @@ export class Store {
     campaign.startAt ??= new Date(listing.start).toISOString();
     campaign.endAt ??= new Date(listing.end).toISOString();
     this.seedGames([{ id: listing.gameId, name: listing.gameName, boxArtURL: listing.boxArtURL }]);
-    for (const d of this.campaignDrops(campaign)) {
-      const match = listing.drops.find((item) => item.id === d.id);
-      if (!match) continue;
-      if (match.minutes || match.subs) d.required ??= match.minutes;
-      d.subs ??= match.subs;
-    }
+  }
+
+  #listedReward(drop) {
+    const listing = this.#listings.get(drop.campaignId);
+    if (!listing || listing.gameId !== this.campaigns.get(drop.campaignId)?.gameId) return;
+    return listing.drops.find(d => d.id === drop.id);
+  }
+
+  // Keep Twitch's values separate so a corrected or removed listing replaces only public hints.
+  #updateRequirements(drop) {
+    const reward = this.#listedReward(drop);
+    drop.required = drop.twitchRequired ?? (reward?.minutes || reward?.subs ? reward.minutes : undefined);
+    drop.subs = drop.twitchSubs ?? reward?.subs;
   }
 
   channelRule(campaign) {
@@ -87,7 +106,10 @@ export class Store {
     const drop = this.drops.get(dropId);
     if (!drop) return false;
     drop.current = Math.max(drop.current ?? 0, current);
-    if (required) drop.required = required;
+    if (required) {
+      drop.twitchRequired = required;
+      this.#updateRequirements(drop);
+    }
     this.onChange();
     return true;
   }
@@ -119,9 +141,17 @@ export class Store {
       const at = Date.parse(node.lastAwardedAt);
       if (id && !Number.isNaN(at)) this.rewards.set(id, Math.max(this.rewards.get(id) ?? 0, at));
     }
-    if (node.currentUser?.id && node.currentUser.login) {
+    if (node.currentUser?.id) {
       const u = node.currentUser;
-      this.user = { id: u.id, login: u.login, displayName: u.displayName ?? (this.user?.id === u.id ? this.user.displayName : u.login) };
+      if (this.user && this.user.id !== u.id) {
+        this.campaigns.clear();
+        this.drops.clear();
+        this.rewards.clear();
+        this.user = null;
+        this.onAccountChange();
+      }
+      const login = u.login ?? this.user?.login;
+      this.user = { id: u.id, login, displayName: u.displayName ?? this.user?.displayName ?? login };
     }
     if (node.id && (type === 'DropCampaign' || 'timeBasedDrops' in node)) {
       this.#mergeCampaign(node);
@@ -186,12 +216,12 @@ export class Store {
         channels: channels.map((ch) => (ch.name ?? ch.login ?? '').toLowerCase()).filter(Boolean),
       };
     }
+    this.#fillMetadata(next);
+    this.campaigns.set(c.id, next);
     if (Array.isArray(c.timeBasedDrops)) {
       next.dropIds = c.timeBasedDrops.map((d) => d.id);
       for (const d of c.timeBasedDrops) this.#mergeDrop(d, c.id);
     }
-    this.#fillMetadata(next);
-    this.campaigns.set(c.id, next);
   }
 
   #mergeDrop(d, campaignId) {
@@ -201,8 +231,8 @@ export class Store {
       ...prev,
       campaignId: campaignId ?? prev.campaignId,
       name: d.name ?? prev.name,
-      required: d.requiredMinutesWatched ?? prev.required,
-      subs: d.requiredSubs ?? prev.subs,
+      twitchRequired: d.requiredMinutesWatched ?? prev.twitchRequired,
+      twitchSubs: d.requiredSubs ?? prev.twitchSubs,
       startAt: d.startAt ?? prev.startAt,
       endAt: d.endAt ?? prev.endAt,
       benefit: benefit?.name ?? prev.benefit,
@@ -211,10 +241,16 @@ export class Store {
     const benefitIds = (d.benefitEdges ?? []).map((e) => e?.benefit?.id).filter(Boolean);
     if (benefitIds.length) next.benefitIds = benefitIds;
     if (d.self) {
-      next.current = d.self.currentMinutesWatched ?? next.current;
-      next.claimed = d.self.isClaimed ?? next.claimed;
-      next.instanceId = d.self.dropInstanceID ?? next.instanceId;
+      // A late inventory snapshot must not undo newer live progress or a claim.
+      // An ID appearing for the first time is not evidence of a reset.
+      const instance = d.self.dropInstanceID;
+      const restarted = prev.instanceId && instance && prev.instanceId !== instance;
+      const minutes = d.self.currentMinutesWatched ?? 0;
+      next.current = restarted ? minutes : Math.max(prev.current, minutes);
+      next.claimed = (!restarted && prev.claimed) || d.self.isClaimed === true;
+      next.instanceId = instance || prev.instanceId;
     }
+    this.#updateRequirements(next);
     this.drops.set(d.id, next);
     if (next.campaignId) {
       const campaign = this.campaigns.get(next.campaignId);
@@ -241,14 +277,44 @@ export class Store {
     return true;
   }
 
-  // Drops that more watching can still finish before they expire.
+  // Earliest time watching can still earn this drop. Twitch dates take precedence
+  // over matching public metadata, which may change between catalogue scans.
+  #watchFrom(campaign, d, now) {
+    if (d.claimed || (d.required != null && d.current >= d.required)) return null;
+    const reward = this.#listedReward(d);
+    const start = d.startAt ? Date.parse(d.startAt) : reward?.start;
+    const end = d.endAt ? Date.parse(d.endAt) : reward?.end;
+    const from = Math.max(now, Number.isFinite(start) ? start : now);
+    const until = Math.min(end ?? Infinity, campaign.endAt ? Date.parse(campaign.endAt) : Infinity);
+    if (until <= from || (d.required != null && until - from < (d.required - d.current) * 60_000)) return null;
+    return from;
+  }
+
   pendingDrops(campaign, now = Date.now()) {
-    const campaignEnd = campaign.endAt ? Date.parse(campaign.endAt) : Infinity;
-    return this.campaignDrops(campaign).filter((d) => {
-      if (d.claimed || d.required == null || d.current >= d.required) return false;
-      const end = Math.min(d.endAt ? Date.parse(d.endAt) : Infinity, campaignEnd);
-      return (end - now) / 60000 >= d.required - d.current;
-    });
+    return this.campaignDrops(campaign).filter(d => d.required != null && this.#watchFrom(campaign, d, now) === now);
+  }
+
+  // A campaign can arrive before its drop list. Preserve the existing fallback
+  // when neither source knows its requirements.
+  #undetailedStart(c, now) {
+    const listing = this.#listings.get(c.id);
+    return listing && listing.gameId === c.gameId && listing.drops.length ? publicWatchFrom(listing, now) : now;
+  }
+
+  nextDropStart(gameId, now = Date.now()) {
+    let next = Infinity;
+    for (const c of this.campaigns.values()) {
+      if (c.gameId !== gameId || c.accountConnected === false || !this.isActive(c, now)) continue;
+      if (!c.dropIds.length) {
+        const from = this.#undetailedStart(c, now);
+        if (from > now) next = Math.min(next, from);
+      }
+      for (const d of this.campaignDrops(c)) {
+        const from = this.#watchFrom(c, d, now);
+        if (from != null && from > now) next = Math.min(next, from);
+      }
+    }
+    return next;
   }
 
   // Active, linked campaigns for a game that still have something to earn.
@@ -256,7 +322,9 @@ export class Store {
   farmableCampaigns(gameId, now = Date.now()) {
     return [...this.campaigns.values()]
       .filter((c) => c.gameId === gameId && this.isActive(c, now) && c.accountConnected !== false)
-      .filter((c) => this.#detailsMissing(c) || this.pendingDrops(c, now).length > 0)
+      .filter((c) => c.dropIds.length
+        ? this.campaignDrops(c).some(d => this.#watchFrom(c, d, now) === now)
+        : this.#undetailedStart(c, now) === now)
       .sort((a, b) => Date.parse(a.endAt ?? 0) - Date.parse(b.endAt ?? 0));
   }
 
@@ -277,12 +345,6 @@ export class Store {
       .map((c) => Date.parse(c.startAt))
       .filter((t) => t > now);
     return starts.length ? Math.min(...starts) : null;
-  }
-
-  // The campaigns list can name drops by id alone, with no watch time.
-  #detailsMissing(campaign) {
-    const drops = this.campaignDrops(campaign);
-    return drops.length === 0 || drops.some((d) => d.required == null);
   }
 
   channelAllowed(campaign, login) {
