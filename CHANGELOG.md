@@ -2,6 +2,11 @@
 
 Each version is published on the [Releases page](https://github.com/gvrxx/twitch-drops-farmer/releases), with a Docker image tagged the same. The version the app is running shows next to its name on the dashboard.
 
+## 1.2.5 (2026-12-18)
+
+- Recognize claims confirmed in Twitch's earned rewards history, so matching drops can move from **Awaiting claim** to **Claimed**.
+- Match earned rewards to their Twitch campaign. When multiple tiers share a reward, wait for confirmation of the individual drop.
+
 ## 1.2.4 (2026-12-18)
 
 - Selected games show **Farming** in green and **Complete** in blue in both dashboard themes.

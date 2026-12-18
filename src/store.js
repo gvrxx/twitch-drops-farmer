@@ -7,6 +7,7 @@ import { publicWatchFrom } from './catalog.js';
 
 export class Store {
   #listings = new Map();
+  #earnedBenefits = new Map(); // campaign ID -> claimed benefit IDs
   inventoryReads = 0; // successful inventory payloads, including an empty inventory
   campaigns = new Map(); // id -> campaign
   drops = new Map(); // id -> drop
@@ -95,15 +96,24 @@ export class Store {
 
   // Once every drop in a campaign is claimed, Twitch drops the campaign from the
   // inventory's in-progress list, so a fresh start can't see those drops were
-  // claimed. Their rewards still show in the claimed list: a drop counts as
-  // claimed when each of its rewards was awarded after the drop started.
+  // claimed. Use the campaign's earned rewards or dated awards from inventory.
   #applyRewards() {
-    if (this.rewards.size === 0) return;
+    if (!this.rewards.size && !this.#earnedBenefits.size) return;
     for (const drop of this.drops.values()) {
       if (drop.claimed || !drop.benefitIds?.length) continue;
-      const start = Date.parse(drop.startAt ?? this.campaigns.get(drop.campaignId)?.startAt);
-      if (Number.isNaN(start)) continue;
-      if (drop.benefitIds.every((id) => this.rewards.get(id) >= start)) drop.claimed = true;
+      const campaign = this.campaigns.get(drop.campaignId);
+      const earned = this.#earnedBenefits.get(drop.campaignId);
+      if (campaign && earned && drop.benefitIds.every(id => earned.has(id))) {
+        // An award for a shared benefit cannot identify which tier was claimed.
+        const shared = this.campaignDrops(campaign).some(other =>
+          other.id !== drop.id && other.benefitIds?.some(id => drop.benefitIds.includes(id)));
+        if (!shared) {
+          drop.claimed = true;
+          continue;
+        }
+      }
+      const start = Date.parse(drop.startAt ?? campaign?.startAt);
+      if (Number.isFinite(start) && drop.benefitIds.every(id => this.rewards.get(id) >= start)) drop.claimed = true;
     }
   }
 
@@ -148,6 +158,7 @@ export class Store {
         this.campaigns.clear();
         this.drops.clear();
         this.rewards.clear();
+        this.#earnedBenefits.clear();
         this.user = null;
         this.onAccountChange();
       }
@@ -159,6 +170,15 @@ export class Store {
     const edges = inventory?.gameEventDropsConnection?.edges;
     if (Array.isArray(edges)) for (const edge of edges) this.#recordReward(edge?.node);
     if (Array.isArray(inventory?.gameEventDrops)) for (const reward of inventory.gameEventDrops) this.#recordReward(reward);
+    const earned = inventory?.earnedDropRewards?.edges;
+    if (Array.isArray(earned)) for (const edge of earned) {
+      const reward = edge?.node;
+      const campaign = reward?.campaign?.id;
+      const benefit = reward?.item?.id ?? reward?.id;
+      if (reward?.status !== 'CLAIMED' || !campaign || !benefit) continue;
+      if (!this.#earnedBenefits.has(campaign)) this.#earnedBenefits.set(campaign, new Set());
+      this.#earnedBenefits.get(campaign).add(benefit);
+    }
     if (type === 'UserDropReward') this.#recordReward(node);
     if (node.id && (type === 'DropCampaign' || 'timeBasedDrops' in node)) {
       this.#mergeCampaign(node);
