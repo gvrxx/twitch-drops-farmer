@@ -2,6 +2,15 @@
 
 Each version is published on the [Releases page](https://github.com/gvrxx/twitch-drops-farmer/releases), with a Docker image tagged the same. The version the app is running shows next to its name on the dashboard.
 
+## 1.2.3 (2026-12-18)
+
+- Switching Twitch accounts clears the previous account's live progress, claimed rewards and campaign eligibility. Saved History stays intact.
+- History and Discord now include drops claimed on the first inventory check. The app waits for Twitch to confirm each claim and skips buttons it cannot click.
+- The farmer updates its schedule when DropsAlerts corrects a watch requirement. Twitch requirements take precedence. Individual reward windows now determine when to start watching and when to wake dormant games.
+- Late inventory updates no longer roll back live progress or confirmed claims for the same drop instance.
+- Settings and History keep a backup of the previous valid version. The app preserves damaged files and reports recovery or save problems in Activity.
+- DropsAlerts retains failed checks, manual refresh cooldowns and retry deadlines across restarts.
+
 ## 1.2.2 (2026-12-16)
 
 - See DropsAlerts connection status, active and upcoming campaign totals, new campaigns today, and the next check countdown.

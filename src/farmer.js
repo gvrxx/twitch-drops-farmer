@@ -47,6 +47,14 @@ export class Farmer {
     this.config = config;
     this.log = log;
     this.onChange = onChange;
+    store.onAccountChange = () => {
+      this.#unclaimed = null;
+      this.dormant.clear();
+      this.kickstarts.clear();
+      this.probing = null;
+      this.lastInventoryRefresh = 0;
+      this.wake({ refresh: true });
+    };
     browser.on('claimable', () => {
       this.#claimPending = true;
       this.wake();
@@ -295,8 +303,12 @@ export class Farmer {
       this.#setPhase('refreshing', 'Checking your drops inventory…');
       let clicked = 0;
       try {
-        if (this.config.autoClaim) clicked = await this.browser.claimAll();
-        else await this.browser.loadInventory();
+        await this.browser.loadInventory();
+        if (this.browser.inventoryConfirmed !== false) {
+          // Capture unclaimed drops before the first click, including on startup.
+          this.#recordClaims();
+          if (this.config.autoClaim) clicked = await this.browser.claimAll();
+        }
       } catch (err) {
         this.inventoryError = true;
         this.#claimPending = true;
@@ -309,8 +321,10 @@ export class Farmer {
       } else {
         this.inventoryError = false;
         this.lastInventoryRefresh = this.#inventoryAttempt;
-        const named = this.#recordClaims();
-        if (clicked > named) this.log('Claim requested. Waiting for Twitch inventory confirmation.');
+        if (clicked) {
+          const confirmed = this.#recordClaims();
+          if (clicked > confirmed) this.log('Claim requested. Waiting for Twitch inventory confirmation.');
+        }
       }
     }
     if (this.phase === 'refreshing') this.#setPhase(this.watching ? 'watching' : 'searching');
@@ -558,7 +572,10 @@ export class Farmer {
         reported++;
       }
     }
-    this.#unclaimed = new Set(drops.filter((d) => !d.claimed && d.required != null).map((d) => d.id));
+    // Twitch can report progress before it supplies a watch requirement.
+    this.#unclaimed = new Set(drops
+      .filter(d => !d.claimed && (d.required != null || d.current > 0 || d.instanceId))
+      .map(d => d.id));
     return reported;
   }
 

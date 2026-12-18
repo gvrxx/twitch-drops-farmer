@@ -88,7 +88,7 @@ async function refreshCatalog(manual) {
   broadcast();
   const added = await pending;
   const entries = catalog.listings();
-  store.setListings(entries);
+  const changedRequirements = store.setListings(entries);
   const available = entries.length > 0;
   const changedSource = hadCatalog !== available;
   hadCatalog = available;
@@ -97,7 +97,8 @@ async function refreshCatalog(manual) {
     for (const c of selected) log(`New DropsAlerts listing for ${c.gameName}: ${c.name}.`);
     if (runtime.discordNotifyCampaigns) void webhook.sendCampaigns(selected);
   }
-  if ((selected.length || changedSource) && ['idle', 'dormant', 'blocked'].includes(farmer.phase)) {
+  const waiting = ['idle', 'dormant', 'blocked'].includes(farmer.phase);
+  if ((waiting && (selected.length || changedSource)) || config.games.some(g => changedRequirements.has(g.id))) {
     farmer.wake({ refresh: true });
   }
   broadcast();

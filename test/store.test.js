@@ -48,6 +48,26 @@ test('reads campaigns, games and drops nested under currentUser', () => {
   assert.equal(store.drops.get('d1').benefit, 'Hoodie');
 });
 
+test('switching Twitch accounts resets personal data before merging the new inventory', () => {
+  const store = seeded();
+  store.ingest({ __typename: 'UserDropReward', id: 'cap', lastAwardedAt: '2026-02-01T00:00:00Z' });
+  const campaign = {
+    id: 'c1', game: RUST, startAt: '2026-01-01T00:00:00Z',
+    timeBasedDrops: [{ id: 'd2', requiredMinutesWatched: 30, benefitEdges: [{ benefit: { id: 'cap' } }],
+      self: { currentMinutesWatched: 2, isClaimed: false } }],
+  };
+  store.ingest({ currentUser: { id: '2', inventory: { dropCampaignsInProgress: [campaign] } } });
+  assert.equal(store.progressSum(RUST.id), 2);
+  assert.equal(store.drops.get('d2').claimed, false);
+  assert.equal(store.campaigns.get('c1').accountConnected, undefined);
+  assert.equal(store.campaigns.has('c2'), false);
+  assert.equal(store.drops.has('d1'), false);
+  assert.equal(store.farmableCampaigns(RUST.id).length, 1);
+  store.ingest({ currentUser: { id: '2', login: 'other' } });
+  assert.equal(store.user.login, 'other');
+  assert.equal(store.progressSum(RUST.id), 2);
+});
+
 test('only active, linked campaigns with unfinished drops are farmable', () => {
   const store = seeded();
   assert.deepEqual(store.farmableCampaigns('263490').map((c) => c.id), ['c1']);

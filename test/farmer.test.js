@@ -3,6 +3,7 @@ import { EventEmitter } from 'node:events';
 import { test } from 'node:test';
 import { Farmer } from '../src/farmer.js';
 import { Store } from '../src/store.js';
+import { TwitchBrowser } from '../src/twitch.js';
 
 const until = async (check) => {
   for (let i = 0; i < 400 && !check(); i++) await new Promise((r) => setTimeout(r, 5));
@@ -31,11 +32,10 @@ function setup({ catalog, listing, games = [{ id: 'g1', name: 'Quiet Game' }], s
       store.ingest({ data: { currentUser: { id: '1', login: 'me', dropCampaigns: browser.listing } } });
     },
     // The inventory page, when a test sets one.
-    claimAll: async () => {
+    loadInventory: async () => {
       if (browser.inventory) store.ingest(browser.inventory);
-      return 0;
     },
-    loadInventory: async () => {},
+    claimAll: async () => 0,
     findStreams: async (gameId) => {
       calls.findStreams++;
       return typeof streams === 'function' ? streams(gameId) : streams;
@@ -59,7 +59,7 @@ function setup({ catalog, listing, games = [{ id: 'g1', name: 'Quiet Game' }], s
   const logs = [];
   farmer.log = (m, level) => logs.push({ m, level });
   browser.refuse = refuse;
-  prepare(browser);
+  prepare(browser, store);
   const running = farmer.run();
   return { farmer, browser, calls, stop, logs };
 }
@@ -207,6 +207,55 @@ test('drops claimed while running are reported once; earlier claims are not', as
   await new Promise((r) => setTimeout(r, 40));
   assert.deepEqual(claims, ['new']);
   await stop();
+});
+
+test('the first auto-claim reports only the drop confirmed after the click, once', async () => {
+  const claims = [];
+  let clicked = false;
+  const { farmer, stop, logs } = setup({
+    listing: [], games: [], onClaim: d => claims.push(d.id),
+    prepare(browser, store) {
+      browser.loadInventory = async () => {
+        store.ingest({ ...event, timeBasedDrops: [
+          { id: 'old', requiredMinutesWatched: 10, self: { isClaimed: true } },
+          { id: 'new', requiredMinutesWatched: 10, self: { isClaimed: clicked } },
+        ] });
+        browser.inventoryConfirmed = true;
+      };
+      const button = { isVisible: async () => !clicked, click: async () => { clicked = true; } };
+      browser.helper = { getByRole: () => ({ nth: () => button }), waitForTimeout: async () => {} };
+      browser.claimAll = TwitchBrowser.prototype.claimAll;
+    },
+  });
+  try {
+    await until(() => farmer.lastInventoryRefresh > 0);
+    assert.equal(clicked, true);
+    assert.deepEqual(claims, ['new']);
+    assert.ok(!logs.some(l => l.m.includes('Waiting for Twitch inventory confirmation')));
+    const before = farmer.lastInventoryRefresh;
+    farmer.wake({ refresh: true });
+    await until(() => farmer.lastInventoryRefresh > before);
+    assert.deepEqual(claims, ['new']);
+  } finally { await stop(); }
+});
+
+test('another account’s previously claimed drop does not trigger a notification', async () => {
+  const claims = [];
+  const inventory = (id, isClaimed) => ({ currentUser: { id, login: id, inventory: {
+    dropCampaignsInProgress: [{ ...event, timeBasedDrops: [{ id: 'a', requiredMinutesWatched: 10, self: { isClaimed } }] }],
+  } } });
+  const { farmer, browser, stop } = setup({
+    games: [], catalog: { listings: () => [publicEvent] }, onClaim: d => claims.push(d.id),
+    prepare(b) { b.inventory = inventory('1', false); },
+  });
+  try {
+    await until(() => farmer.lastInventoryRefresh > 0);
+    const before = farmer.lastInventoryRefresh;
+    browser.inventory = inventory('2', true);
+    farmer.wake({ refresh: true });
+    await until(() => farmer.lastInventoryRefresh > before);
+    assert.deepEqual(claims, []);
+  } finally { await stop(); }
 });
 
 test('a refused campaigns list shows as blocked, not as no live streams', async () => {
@@ -619,16 +668,28 @@ test('Twitch fallback list navigation failure does not block inventory or playba
   } finally { await stop(); }
 });
 
-test('a click without inventory confirmation never produces a success', async () => {
+test('a click waits for confirmed inventory even when the drop lacks a watch requirement', async () => {
   const claims = [];
-  const { farmer, stop, logs } = setup({
+  const inventory = isClaimed => ({ ...event, timeBasedDrops: [
+    { id: 'a', self: { currentMinutesWatched: 15, isClaimed } },
+  ] });
+  const { farmer, browser, stop, logs } = setup({
     listing: [event], streams: [stream], onClaim: d => claims.push(d.id),
-    prepare(browser) { browser.claimAll = async () => 1; },
+    prepare(b) {
+      b.inventory = inventory(false);
+      b.claimAll = async () => { b.inventoryConfirmed = false; return 1; };
+    },
   });
   try {
     await until(() => farmer.phase === 'watching');
     assert.deepEqual(claims, []);
     assert.equal(logs.some(l => l.level === 'success'), false);
+    browser.inventory = inventory(true);
+    browser.inventoryConfirmed = true;
+    browser.claimAll = async () => 0;
+    farmer.wake({ refresh: true });
+    await until(() => farmer.lastInventoryRefresh > 0);
+    assert.deepEqual(claims, ['a']);
   } finally { await stop(); }
 });
 

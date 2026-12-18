@@ -59,6 +59,28 @@ test('matching Twitch campaign takes precedence and public data never changes pr
   assert.equal(store.drops.size, 1);
 });
 
+test('catalogue corrections update the schedule until Twitch supplies its own requirements', () => {
+  const store = new Store();
+  const update = (minutes) => store.setListings(parseCatalog(feed({ ...campaign,
+    timeBasedDrops: [{ id: 'a', name: 'Cap', requiredMinutesWatched: minutes }] })));
+  update(10);
+  store.ingest({ id: 'one', timeBasedDrops: [{ id: 'a', self: { currentMinutesWatched: 10 } }] });
+  assert.equal(store.farmableCampaigns('88', start).length, 0);
+  assert.deepEqual([...update(30)], ['88']);
+  assert.equal(update(30).size, 0);
+  assert.equal(store.farmableCampaigns('88', start).length, 1);
+  assert.equal(store.drops.get('a').required, 30);
+  store.setListings([]);
+  assert.equal(store.drops.get('a').required, undefined);
+  update(30);
+  store.ingest({ id: 'one', timeBasedDrops: [{ id: 'a', requiredMinutesWatched: 30 }] });
+  assert.equal(update(5).size, 0);
+  assert.equal(store.drops.get('a').required, 30);
+  store.applyProgress('a', 11, 40);
+  update(20);
+  assert.equal(store.drops.get('a').required, 40);
+});
+
 test('anonymous single-flight refresh, 5-minute cadence and persisted notification baseline', async (t) => {
   const env = setup(t);
   const c = env.create();

@@ -171,10 +171,9 @@ export class TwitchBrowser extends EventEmitter {
     this.inventoryConfirmed = this.store.inventoryReads > before;
   }
 
-  // Clicks every "Claim" button on the inventory page. Returns how many clicks
+  // Clicks every "Claim" button on the already loaded inventory page. Returns how many clicks
   // worked, which doesn't yet mean Twitch accepted them.
   async claimAll() {
-    await this.loadInventory();
     let clicked = 0;
     let failed = 0;
     for (let i = 0; i < 25; i++) {
