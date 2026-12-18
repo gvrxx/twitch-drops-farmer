@@ -2,6 +2,13 @@
 
 Each version is published on the [Releases page](https://github.com/gvrxx/twitch-drops-farmer/releases), with a Docker image tagged the same. The version the app is running shows next to its name on the dashboard.
 
+## 1.2.4 (2026-12-18)
+
+- Selected games show **Farming** in green and **Complete** in blue in both dashboard themes.
+- Fully watched drops show **Awaiting claim** until Twitch confirms the reward. The farmer keeps checking inventory even when the next reward starts later.
+- Games listed by DropsAlerts wait for their own automatic stream check before asking you to verify drops. A failed inventory check no longer triggers a verification alert or a 24-hour cooldown.
+- Game posters stay loaded during progress and countdown updates.
+
 ## 1.2.3 (2026-12-18)
 
 - Switching Twitch accounts clears the previous account's live progress, claimed rewards and campaign eligibility. Saved History stays intact.

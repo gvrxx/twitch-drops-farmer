@@ -580,6 +580,83 @@ for (const reason of ['raid', 'category switch', 'player error']) {
 
 const publicEvent = { id: 'c1', gameId: 'g1', start: 0, end: Infinity, drops: [{ id: 'd', minutes: 60 }] };
 
+test('a failed inventory check during a trial does not trigger a verification alert or cooldown', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
+  const ks = memKickstartState();
+  const alerts = [];
+  const { farmer, browser, stop } = setup({
+    catalog: { listings: () => [publicEvent] }, streams: [stream], kickstartState: ks,
+    onKickstartNeeded: info => alerts.push(info),
+  });
+  try {
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(farmer.probing?.gameId, 'g1');
+    browser.inventoryConfirmed = false;
+    await advance(t, 11);
+    assert.equal(farmer.inventoryError, true);
+    assert.equal(farmer.kickstarts.size, 0);
+    assert.equal(ks.getKickstartState('g1').probedAt, undefined);
+    assert.deepEqual(alerts, []);
+    browser.inventoryConfirmed = true;
+    farmer.wake({ refresh: true });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(farmer.probing?.gameId, 'g1');
+  } finally { await stop(); }
+});
+
+test('a listed game waits for its own trial before asking for manual verification', async () => {
+  const ks = memKickstartState();
+  const alerts = [];
+  const { farmer, stop } = setup({
+    catalog: { listings: () => [publicEvent] }, streams: [stream], kickstartState: ks,
+    games: [{ id: 'other', name: 'Other' }, { id: 'g1', name: 'Quiet Game' }],
+    prepare(browser) { browser.inventory = { currentUser: { inventory: { dropCampaignsInProgress: [other] } } }; },
+    onKickstartNeeded: info => alerts.push(info.gameId),
+  });
+  try {
+    await until(() => farmer.phase === 'watching');
+    assert.equal(farmer.watching.gameId, 'other');
+    assert.equal(farmer.kickstarts.has('g1'), false);
+    assert.deepEqual(alerts, []);
+    ks.markProbed('g1');
+    farmer.wake({ refresh: true });
+    await until(() => farmer.kickstarts.has('g1'));
+    assert.deepEqual(alerts, ['g1']);
+  } finally { await stop(); }
+});
+
+test('fully watched drops keep checking inventory until Twitch confirms the claim', async () => {
+  const inventory = isClaimed => ({ ...event, timeBasedDrops: [
+    { id: 'd', requiredMinutesWatched: 60, self: { currentMinutesWatched: 60, isClaimed } },
+  ] });
+  const { farmer, browser, stop } = setup({
+    listing: [event], prepare(b) { b.inventory = inventory(false); },
+  });
+  try {
+    await until(() => farmer.phase === 'dormant');
+    const pending = farmer.dormant.get('g1');
+    assert.equal(pending.reason, 'Awaiting claim confirmation');
+    assert.ok(pending.nextCheckAt <= Date.now() + 5 * 60_000);
+    browser.inventory = inventory(true);
+    pending.nextCheckAt = Date.now() - 1;
+    farmer.wake();
+    await until(() => farmer.dormant.get('g1')?.reason === 'All drops earned');
+  } finally { await stop(); }
+});
+
+test('a later reward does not delay a pending claim until its start date', async () => {
+  const later = new Date(Date.now() + 3600000).toISOString();
+  const { farmer, stop } = setup({ listing: [{ ...event, timeBasedDrops: [
+    { id: 'ready', requiredMinutesWatched: 60, self: { currentMinutesWatched: 60 } },
+    { id: 'later', requiredMinutesWatched: 30, startAt: later },
+  ] }] });
+  try {
+    await until(() => farmer.phase === 'dormant');
+    assert.equal(farmer.dormant.get('g1').reason, 'Awaiting claim confirmation');
+    assert.ok(farmer.dormant.get('g1').nextCheckAt <= Date.now() + 5 * 60_000);
+  } finally { await stop(); }
+});
+
 test('usable catalogue skips Twitch list on startup and refresh and still checks inventory', async () => {
   let checks = 0;
   let listings = [publicEvent];

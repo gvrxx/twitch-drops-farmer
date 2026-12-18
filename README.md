@@ -351,7 +351,9 @@ You can leave a game selected even when it has no event. A selected game goes do
 | Reason | What to do |
 | --- | --- |
 | **No active event** | Nothing. It wakes when an event starts. |
-| **All drops earned** | Nothing. It wakes when a new event starts. |
+| **Complete** (blue) | Twitch has confirmed all current drops as claimed. The game wakes when a new event starts. |
+| **Awaiting claim** | Watch time is met. The farmer keeps checking inventory for confirmation. If auto-claim is off, claim the reward in [Twitch inventory](https://www.twitch.tv/drops/inventory). |
+| **Verify drops** | Twitch hasn’t shown progress for the campaign. Check eligibility and account linking, then watch the suggested stream in your browser and click **Refresh now**. |
 | **Waiting for next drop to start** | The campaign is active, but the next attainable reward has its own start time. The farmer rechecks when it opens. |
 | **Not enough time left** | The remaining watch requirement exceeds the time left. The app skips the campaign. |
 | **Awaiting Twitch inventory** | A public campaign is available. The app checks Twitch for progress again in five minutes. |

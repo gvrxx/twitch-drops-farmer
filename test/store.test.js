@@ -186,6 +186,20 @@ test('drops whose rewards are in the claimed list count as claimed after a resta
   assert.equal(store.dormantReason('263490'), 'All drops earned');
 });
 
+test('finished watch time needs confirmation, including inventory rewards without a type name', () => {
+  const store = finishedCampaign([]);
+  store.applyProgress('x1', 120, 120);
+  store.applyProgress('x2', 180, 180);
+  const award = (id) => ({ id, lastAwardedAt: '2026-11-07T10:54:32Z' });
+  store.ingest({ currentUser: { inventory: {
+    dropCampaignsInProgress: [], gameEventDropsConnection: { edges: [{ node: award('b1') }] },
+  } }, unrelated: award('b2') });
+  assert.equal(store.drops.get('x1').claimed, true);
+  assert.equal(store.drops.get('x2').claimed, false);
+  store.ingest({ currentUser: { inventory: { gameEventDrops: [award('b2')] } } });
+  assert.equal(store.drops.get('x2').claimed, true);
+});
+
 test('a reward awarded before the drop started does not count as claimed', () => {
   const store = finishedCampaign([['b1', '2026-10-01T00:00:00Z'], ['b2', '2026-11-07T10:54:32Z']]);
   assert.equal(store.drops.get('x1').claimed, false);
