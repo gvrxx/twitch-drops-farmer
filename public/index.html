@@ -24,13 +24,13 @@
     color-scheme: dark;
     --bg: #111015; --panel: #1b1a21; --text: #ecebf0; --muted: #a39fae; --line: #2c2a34;
     --accent: #a68bff; --accent-soft: #2a2340; --ok: #4ccb84; --warn: #e3a84a; --bad: #f37575;
-    --bar: #2a2833; --on-accent: #1b103a;
+    --bar: #2a2833; --on-accent: #1b103a; --complete: #80baff;
   }
   :root[data-theme="light"] {
     color-scheme: light;
     --bg: #f6f5f8; --panel: #ffffff; --text: #18161d; --muted: #65616f; --line: #e4e1ea;
     --accent: #6737d5; --accent-soft: #efe9ff; --ok: #136c3a; --warn: #825400; --bad: #b3202e;
-    --bar: #ece9f2; --on-accent: #fff;
+    --bar: #ece9f2; --on-accent: #fff; --complete: #1654a3;
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
@@ -52,6 +52,7 @@
   button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
   .pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-weight: 600; font-size: 12px; }
   .pill.ok { color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
+  .pill.complete { color: var(--complete); background: color-mix(in srgb, var(--complete) 14%, transparent); }
   .pill.warn { color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent); }
   .pill.bad { color: var(--bad); background: color-mix(in srgb, var(--bad) 14%, transparent); }
   .alert { color: var(--bad); border-left: 3px solid var(--bad); padding-left: 10px; }
@@ -149,6 +150,7 @@
   .other-games { margin-top: 10px; padding: 0; }
   .game { display: grid; grid-template-columns: auto 76px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 8px 14px; }
   .selected-games { display: grid; gap: 9px; }
+  .game-details { display: contents; }
   .other-games .game { grid-template-columns: auto 60px minmax(0, 1fr); }
   .other-games .game + .game { border-top: 1px solid var(--line); }
   .game > img { display: block; width: 100%; aspect-ratio: 3 / 4; object-fit: cover; border-radius: 7px; background: var(--bar); }
@@ -455,16 +457,21 @@
 
   // The closest personal reward represents watch progress, not the whole catalogue.
   const trackedDrops = (camps) => camps.flatMap((c) => c.drops).filter((d) => !d.publicOnly);
+  const awaitingClaim = (d) => !d.claimed && !d.subs && d.required > 0 && d.current >= d.required;
   function dropSummary(camps, total) {
     const drops = trackedDrops(camps);
     if (!drops.length) return '<div class="summary muted">Awaiting Twitch inventory</div>';
     const claimed = drops.filter((d) => d.claimed).length;
-    const tracked = total > drops.length ? 'tracked ' : '';
-    const next = drops.filter((d) => !d.claimed && d.required > 0)
+    const count = `${drops.length} ${total > drops.length ? 'tracked ' : ''}drop${drops.length === 1 ? '' : 's'}`;
+    const waiting = drops.filter(awaitingClaim).length;
+    if (waiting === drops.length) {
+      return `<div class="summary muted">${waiting} of ${count} watched · Awaiting Twitch confirmation</div>`;
+    }
+    const next = drops.filter((d) => !d.claimed && !awaitingClaim(d) && d.required > 0)
       .sort((a, b) => (b.current / b.required) - (a.current / a.required))[0];
     const complete = claimed === drops.length;
     const percent = complete ? 100 : next ? Math.min(100, Math.floor(100 * (next.current ?? 0) / next.required)) : null;
-    return `<div class="summary muted">${claimed} of ${drops.length} ${tracked}drop${drops.length === 1 ? '' : 's'} claimed${next ? ` · ${esc(next.name)} · ${next.current}/${next.required} min${next.subs ? ` + ${next.subs} sub(s)` : ''}` : ''}
+    return `<div class="summary muted">${claimed} of ${count} claimed${waiting ? ` · ${waiting} awaiting confirmation` : ''}${next ? ` · ${esc(next.name)} · ${next.current}/${next.required} min${next.subs ? ` + ${next.subs} sub(s)` : ''}` : ''}
       ${percent == null ? '' : `<div class="summary-progress${complete ? ' done' : ''}">
         <div class="bar" role="progressbar" aria-label="${complete ? 'Tracked drops claimed' : esc(next.name) + ' watch time'}" aria-valuenow="${percent}"><span style="width:${percent}%"></span></div>
         <strong>${percent}%</strong></div>`}</div>`;
@@ -536,9 +543,8 @@
     if (d.publicOnly) return publicReward(d);
     if (!d.claimed && d.subs && !d.required) return publicReward(d);
     const pct = d.claimed ? 100 : d.required ? Math.min(100, (d.current / d.required) * 100) : 0;
-    const done = d.claimed || (!d.subs && d.required && d.current >= d.required);
-    const status = d.claimed ? 'claimed' : done ? 'ready' : d.required ? `${d.current}/${d.required} min${d.subs ? ` + ${d.subs} sub(s)` : ''}` : 'Pending';
-    return `<div class="drop${done ? ' done' : ''}">
+    const status = d.claimed ? 'claimed' : awaitingClaim(d) ? 'claim unconfirmed' : d.required ? `${d.current}/${d.required} min${d.subs ? ` + ${d.subs} sub(s)` : ''}` : 'Pending';
+    return `<div class="drop${d.claimed ? ' done' : ''}">
       ${d.image ? `<img src="${safeUrl(d.image)}" alt="">` : '<img alt="">'}
       <div>${esc(d.name)}<div class="bar"><span style="width:${pct}%"></span></div></div>
       <div class="min">${status}</div></div>`;
@@ -766,12 +772,17 @@
       return pill('Farming', 'ok');
     }
     if (g.kickstart) return pill('Verify drops', 'warn');
-    if (!g.dormant) return isComplete(g) ? pill('Complete') : pill(paused ? 'Paused' : 'Queued');
+    // Inventory updates can arrive before the farmer recomputes dormancy.
+    if (g.dormant?.reason === 'All drops earned' && !isComplete(g)) {
+      return trackedDrops(g.campaigns).some(awaitingClaim) ? pill('Awaiting claim', 'warn') : pill('Dormant', 'warn');
+    }
+    if (!g.dormant) return isComplete(g) ? pill('Complete', 'complete') : pill(paused ? 'Paused' : 'Queued');
 
     const { reason, nextCheckAt } = g.dormant;
     const [text, tone] = reason === 'Game account not linked' ? ['Not linked', 'bad']
-      : reason === 'All drops earned' ? ['Complete', 'neutral']
-      : reason === 'Awaiting Twitch inventory' ? ['Awaiting inventory', 'warn']
+      : reason === 'All drops earned' ? ['Complete', 'complete']
+      : reason === 'Awaiting claim confirmation' ? ['Awaiting claim', 'warn']
+      : reason === 'Awaiting Twitch inventory' ? ['Queued', 'neutral']
       : ['Dormant', 'warn'];
     const when = new Date(nextCheckAt).toLocaleString([], {
       weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
@@ -780,23 +791,32 @@
       <span class="status-tip" role="tooltip" id="reason-${index}">${esc(reason)}<br><span class="muted">Next check ${esc(when)}</span></span>`;
   }
 
+  // Compare the original markup, since the browser can change it (e.g. poster fallback).
+  const gameMarkup = new WeakMap();
+  function updateMarkup(element, html) {
+    if (gameMarkup.get(element) === html) return;
+    element.innerHTML = html;
+    gameMarkup.set(element, html);
+  }
+
   function renderGames() {
     if (selectionTimer !== null || drag) return;
     const visible = filterGames();
     $('order').value = state.farmOrder;
     if (!state.games.length) {
-      $('games').innerHTML = `<div class="card empty muted">${state.phase === 'login' ? 'Log in to Twitch to load campaigns.' : state.campaignsRefused ? 'Twitch refused to send the campaign list.' : 'No active drop campaigns found yet.'}</div>`;
+      updateMarkup($('games'), `<div class="card empty muted">${state.phase === 'login' ? 'Log in to Twitch to load campaigns.' : state.campaignsRefused ? 'Twitch refused to send the campaign list.' : 'No active drop campaigns found yet.'}</div>`);
       return;
     }
     const sel = selectedGames();
     const order = farmingOrder();
     const selected = new Map(sel.map((g, i) => [g.id, i]));
     if (!visible.length) {
-      $('games').innerHTML = `<div class="card empty muted">No games match the ${filter} filter.</div>`;
+      updateMarkup($('games'), `<div class="card empty muted">No games match the ${filter} filter.</div>`);
       return;
     }
     const mine = visible.filter((g) => selected.has(g.id)).sort((a, b) => selected.get(a.id) - selected.get(b.id));
     const others = visible.filter((g) => !selected.has(g.id));
+    const rows = new Map();
     function gameRow(g, i) {
       const on = selected.has(g.id);
       const rank = order.findIndex((s) => s.id === g.id);
@@ -812,14 +832,12 @@
       const expandable = on && count > 0;
       const folded = expandable && collapsed.has(g.id);
       const newInventory = (!on || folded) && g.campaigns.some((c) => recentIds.has(c.id));
-      return `<div class="game${on ? ' card' : ''}${expandable ? ' expandable' : ''}" data-id="${esc(g.id)}">
-        <input type="checkbox" ${on ? 'checked' : ''} data-act="toggle" aria-label="Farm ${esc(g.name)}">
-        ${gamePoster(g.boxArtURL, on ? '(max-width: 560px) 60px, 76px' : '60px')}
+      const details = `
         <div class="game-info"><div class="game-title"><span class="name">${on ? `${rank + 1}. ` : ''}${esc(g.name)}</span>${on ? gameStatus(g, i) : ''}${newInventory ? badge : ''}</div>
           ${summary ? `<div class="game-meta muted">${summary}${expandable ? ` · ${count} drop${count === 1 ? '' : 's'}` : ''}${folded || !on ? nearestDeadline(g.campaigns) : ''}</div>` : ''}
           ${folded && g.campaigns.length ? dropSummary(g.campaigns, count) : ''}
           ${(!on || folded) && listings.length ? `<div class="listing-summary muted">${listingSummary}</div>` : ''}
-          ${g.kickstart ? `<div class="kickstart"><div class="kickstart-text"><strong>Possible Drops — verify on Twitch:</strong> streamers tagged <code>DropsEnabled</code> are live. Check Campaigns; if active, watch ${esc(g.kickstart.displayName)} for ~1–2 min in your normal browser, then click <strong>Refresh now</strong>.</div><div class="kickstart-actions"><a class="button" href="https://www.twitch.tv/drops/campaigns" target="_blank" rel="noopener">Check Campaigns</a><a class="button" href="https://www.twitch.tv/${encodeURIComponent(g.kickstart.streamer)}" target="_blank" rel="noopener">Open ${esc(g.kickstart.displayName)}</a><button type="button" data-act="snooze">Snooze 7 days</button></div></div>` : ''}
+          ${g.kickstart ? `<div class="kickstart"><div class="kickstart-text"><strong>No progress in Twitch inventory yet.</strong> Check that you’re eligible and your game account is linked. If so, watch ${esc(g.kickstart.displayName)} for 1–2 minutes in your browser, then click <strong>Refresh now</strong>.</div><div class="kickstart-actions"><a class="button" href="https://www.twitch.tv/drops/campaigns" target="_blank" rel="noopener">Check Campaigns</a><a class="button" href="https://www.twitch.tv/${encodeURIComponent(g.kickstart.streamer)}" target="_blank" rel="noopener">Open ${esc(g.kickstart.displayName)}</a><button type="button" data-act="snooze">Snooze 7 days</button></div></div>` : ''}
         </div>
         ${on ? `<div class="order">
           ${mine.length > 1 ? `<span class="grip" data-act="reorder" tabindex="0" role="slider" aria-orientation="vertical"
@@ -829,11 +847,17 @@
         </div>` : ''}
         ${on && !folded && (g.campaigns.length || listings.length) ? `<div class="campaigns">
           ${g.campaigns.map((c) => campaignBlock(c, linkWarningShown)).join('') + listings.map(publicListing).join('')}
-        </div>` : ''}
+        </div>` : ''}`;
+      const poster = gamePoster(g.boxArtURL, on ? '(max-width: 560px) 60px, 76px' : '60px');
+      rows.set(g.id, { details, poster, expandable });
+      return `<div class="game${on ? ' card' : ''}" data-id="${esc(g.id)}">
+        <input type="checkbox" ${on ? 'checked' : ''} data-act="toggle" aria-label="Farm ${esc(g.name)}">
+        <img alt="">
+        <div class="game-details"></div>
       </div>`;
     }
     const showOthers = !collapsed.has('others');
-    $('games').innerHTML = (mine.length ? `
+    updateMarkup($('games'), (mine.length ? `
       <h2 class="group-title">
         <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m2 6 2 2 4-4M12 6h10M2 14l2 2 4-4M12 14h10M12 21h10"/></svg>
         Selected games <span class="group-count">${mine.length}</span><span class="rule"></span>
@@ -845,7 +869,18 @@
         <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
         ${sel.length ? 'Other games' : 'Available games'} <span class="group-count">${others.length}</span><span class="rule"></span>${chevron}
       </button></h2>
-      ${showOthers ? `<div class="card other-games">${others.map(gameRow).join('')}</div>` : ''}` : '');
+      ${showOthers ? `<div class="card other-games">${others.map(gameRow).join('')}</div>` : ''}` : ''));
+    // Keep lazy-loaded covers mounted across live updates and the deadline timer.
+    $('games').querySelectorAll('.game').forEach((row) => {
+      const { details, poster, expandable } = rows.get(row.dataset.id);
+      row.classList.toggle('expandable', expandable);
+      row.querySelector('input').checked = selected.has(row.dataset.id);
+      if (gameMarkup.get(row) !== poster) {
+        row.querySelector('img').outerHTML = poster;
+        gameMarkup.set(row, poster);
+      }
+      updateMarkup(row.querySelector('.game-details'), details);
+    });
   }
 
   // Games with campaigns waiting for a game account link; selected games first.
@@ -857,7 +892,7 @@
       .sort((a, b) => sel.has(b.g.id) - sel.has(a.g.id) || a.g.name.localeCompare(b.g.name));
     if (!rows.length) {
       const loaded = state.games.some((g) => g.campaigns.length);
-      $('linking').innerHTML = `<div class="empty muted">${loaded ? 'No known linking issues for campaigns reported by Twitch.' : 'Twitch reports account linking here when available.'}</div>`;
+      updateMarkup($('linking'), `<div class="empty muted">${loaded ? 'No known linking issues for campaigns reported by Twitch.' : 'Twitch reports account linking here when available.'}</div>`);
       return;
     }
     const mine = rows.filter((r) => sel.has(r.g.id));
@@ -873,10 +908,10 @@
         ${url ? `<a class="button" href="${safeUrl(url)}" target="_blank" rel="noopener">Link account</a>` : '<span class="muted">No link given</span>'}
       </div>`;
     };
-    $('linking').innerHTML = (mine.length ? mine.map(row).join('') : '<div class="more muted">No known linking issues for your selected games.</div>')
+    updateMarkup($('linking'), (mine.length ? mine.map(row).join('') : '<div class="more muted">No known linking issues for your selected games.</div>')
       + (others.length ? `<div class="more"><button data-act="collapse" data-key="linking-others" aria-expanded="${showOthers}">${showOthers ? 'Hide other games' : `Show ${others.length} other game${others.length === 1 ? '' : 's'}`}</button></div>` : '')
       + (showOthers ? others.map(row).join('') : '')
-      + '<div class="more muted">After linking, click <strong>Refresh now</strong> so the app picks it up.</div>';
+      + '<div class="more muted">After linking, click <strong>Refresh now</strong> so the app picks it up.</div>');
   }
 
   const hours = (m) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`);

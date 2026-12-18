@@ -87,6 +87,12 @@ export class Store {
     }
   }
 
+  #recordReward(reward) {
+    const id = reward?.benefit?.id ?? reward?.id;
+    const at = Date.parse(reward?.lastAwardedAt);
+    if (id && Number.isFinite(at)) this.rewards.set(id, Math.max(this.rewards.get(id) ?? 0, at));
+  }
+
   // Once every drop in a campaign is claimed, Twitch drops the campaign from the
   // inventory's in-progress list, so a fresh start can't see those drops were
   // claimed. Their rewards still show in the claimed list: a drop counts as
@@ -136,11 +142,6 @@ export class Store {
         games: games.map((g) => ({ id: g.id, name: g.displayName ?? g.name, boxArtURL: g.boxArtURL ?? null })),
       };
     }
-    if (type === 'UserDropReward' && node.lastAwardedAt) {
-      const id = node.benefit?.id ?? node.id;
-      const at = Date.parse(node.lastAwardedAt);
-      if (id && !Number.isNaN(at)) this.rewards.set(id, Math.max(this.rewards.get(id) ?? 0, at));
-    }
     if (node.currentUser?.id) {
       const u = node.currentUser;
       if (this.user && this.user.id !== u.id) {
@@ -153,6 +154,12 @@ export class Store {
       const login = u.login ?? this.user?.login;
       this.user = { id: u.id, login, displayName: u.displayName ?? this.user?.displayName ?? login };
     }
+    // Inventory can return award IDs and timestamps without a UserDropReward type.
+    const inventory = node.currentUser?.inventory;
+    const edges = inventory?.gameEventDropsConnection?.edges;
+    if (Array.isArray(edges)) for (const edge of edges) this.#recordReward(edge?.node);
+    if (Array.isArray(inventory?.gameEventDrops)) for (const reward of inventory.gameEventDrops) this.#recordReward(reward);
+    if (type === 'UserDropReward') this.#recordReward(node);
     if (node.id && (type === 'DropCampaign' || 'timeBasedDrops' in node)) {
       this.#mergeCampaign(node);
       campaignId = node.id;
@@ -332,9 +339,10 @@ export class Store {
   dormantReason(gameId, now = Date.now()) {
     const active = [...this.campaigns.values()].filter((c) => c.gameId === gameId && this.isActive(c, now));
     if (active.length === 0) return 'No active event';
-    const unfinished = active.filter((c) => c.accountConnected !== false)
-      .flatMap((c) => this.campaignDrops(c)).some((d) => !d.claimed && d.current < d.required);
-    if (unfinished) return 'Not enough time left';
+    const remaining = active.filter((c) => c.accountConnected !== false)
+      .flatMap((c) => this.campaignDrops(c)).filter((d) => !d.claimed);
+    if (remaining.some(d => !d.subs && d.required > 0 && d.current >= d.required)) return 'Awaiting claim confirmation';
+    if (remaining.some(d => d.current < d.required)) return 'Not enough time left';
     return active.some((c) => c.accountConnected === false) ? 'Game account not linked' : 'All drops earned';
   }
 

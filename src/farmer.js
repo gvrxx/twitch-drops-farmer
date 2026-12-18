@@ -356,6 +356,15 @@ export class Farmer {
   // Manages 10-minute auto-start probes and kickstart alerts for unconfirmed games.
   async #reconcileKickstarts(campaignsChecked) {
     const now = Date.now();
+    // A failed inventory read tells us nothing about eligibility. Retry without a cooldown.
+    if (this.inventoryError) {
+      this.kickstarts.clear();
+      if (this.probing) {
+        this.probing = null;
+        await this.#stopWatching();
+      }
+      return;
+    }
     const selected = new Set(this.config.games.map((g) => g.id));
     for (const id of this.kickstarts.keys()) if (!selected.has(id)) this.kickstarts.delete(id);
 
@@ -422,13 +431,18 @@ export class Farmer {
         this.kickstarts.delete(g.id);
         continue;
       }
+      const recentlyProbed = ks.probedAt && now - ks.probedAt < PROBE_COOLDOWN_MS;
+      // Listed games can wait for an automatic trial while another game is farming.
+      if (this.#usingCatalog && hasFarmable && !recentlyProbed) {
+        this.kickstarts.delete(g.id);
+        continue;
+      }
       const streams = await this.#trialStreams(g.id);
       if (streams.length === 0) {
         this.kickstarts.delete(g.id);
         continue;
       }
       const top = streams[0];
-      const recentlyProbed = ks.probedAt && now - ks.probedAt < PROBE_COOLDOWN_MS;
       if (!hasFarmable && !recentlyProbed) {
         // Probe one unstarted game at a time; defer others until this probe finishes.
         if (!this.probing) {
@@ -526,7 +540,7 @@ export class Farmer {
         this.dormant.delete(id);
         continue;
       }
-      if (entry && !forced && now < entry.nextCheckAt) continue;
+      if (entry && !forced && now < entry.nextCheckAt && entry.reason !== 'Awaiting claim confirmation') continue;
       let nextDrop = this.store.nextDropStart(id, now);
       let start = this.store.nextCampaignStart(id, now) ?? Infinity;
       for (const c of this.catalog?.listings(now) ?? []) {
@@ -537,14 +551,17 @@ export class Farmer {
           if (from > now) nextDrop = Math.min(nextDrop, from);
         }
       }
-      let reason = nextDrop < Infinity ? 'Waiting for next drop to start' : this.store.dormantReason(id, now);
+      let reason = this.store.dormantReason(id, now);
+      const awaitingClaim = reason === 'Awaiting claim confirmation';
+      if (!awaitingClaim && nextDrop < Infinity) reason = 'Waiting for next drop to start';
       // With the list refused, "no event" only means none is visible to us. Check
       // again at each campaign reload, so a lifted block is noticed quickly.
       const blind = this.campaignsRefused && reason === 'No active event';
       if (blind) reason = "Can't see its campaigns (Twitch is blocking the list)";
       const unconfirmed = this.#candidates(id, now)?.length > 0;
-      if (unconfirmed) reason = 'Awaiting Twitch inventory';
-      const recheck = unconfirmed ? 5 * MIN : blind ? this.config.campaignRefreshMinutes * MIN : DORMANT_RECHECK_MS;
+      if (unconfirmed && !awaitingClaim) reason = 'Awaiting Twitch inventory';
+      const recheck = awaitingClaim ? this.config.inventoryRefreshMinutes * MIN
+        : unconfirmed ? 5 * MIN : blind ? this.config.campaignRefreshMinutes * MIN : DORMANT_RECHECK_MS;
       const nextCheckAt = Math.min(now + recheck, nextDrop, start + CAMPAIGN_START_GRACE_MS);
       this.dormant.set(id, { reason, nextCheckAt });
       // Rechecks that change nothing stay quiet; the dashboard shows the next check time.
@@ -566,7 +583,7 @@ export class Farmer {
         const camp = this.store.campaigns.get(d.campaignId);
         this.onClaim(d, camp);
         const rewards = camp?.gameId ? this.store.campaignDrops(camp) : [];
-        if (rewards.length && rewards.every((drop) => drop.claimed || (drop.required != null && drop.current >= drop.required))) {
+        if (rewards.length && rewards.every((drop) => drop.claimed)) {
           this.kickstartState?.markCompleted(camp.gameId, Date.parse(camp.endAt));
         }
         reported++;

@@ -109,6 +109,47 @@ try {
     check(game('2').querySelector('.urgent'), 'collapsed card missing deadline');
     check(game('2').textContent.includes('2 drops') && game('2').textContent.includes('1 tracked drop'), 'listed and tracked counts conflated');
     check(!game('2').querySelector('.campaigns'), 'closed card reopened on refresh');
+    const rewards = snapshot.games[1].campaigns[0];
+    rewards.drops = Array.from({ length: 6 }, () => ({ name: 'Reward', current: 60, required: 60 }));
+    fire();
+    const summary = () => game('2').querySelector('.summary').textContent;
+    const badge = () => game('2').querySelector('.game-title .pill');
+    const checkColor = (label, matches) => {
+      for (const theme of ['light', 'dark']) {
+        document.querySelector('[data-theme-choice="' + theme + '"]').click();
+        const rgb = getComputedStyle(badge()).color.match(/\d+/g).map(Number);
+        check(badge().textContent === label && matches(...rgb), 'wrong ' + label + ' color in ' + theme + ' mode');
+      }
+    };
+    snapshot.games[1].dormant = { reason: 'All drops earned', nextCheckAt: now + 300000 };
+    fire();
+    check(badge().textContent === 'Awaiting claim', 'stale dormant status overrode unconfirmed claims');
+    snapshot.games[1].dormant.reason = 'Awaiting claim confirmation';
+    fire();
+    check(badge().textContent === 'Awaiting claim', 'pending claim labelled as complete or dormant');
+    check(summary().includes('6 of 6 tracked drops watched') && summary().includes('Awaiting Twitch confirmation')
+      && !game('2').querySelector('[role=progressbar]'), 'finished watch time shown as zero or as a confirmed claim');
+    rewards.drops[0].claimed = true;
+    rewards.drops[1].current = 25;
+    fire();
+    check(summary().includes('1 of 6 tracked drops claimed') && summary().includes('4 awaiting confirmation')
+      && summary().includes('25/60'), 'finished drops hid remaining watch progress');
+    for (const drop of rewards.drops) drop.claimed = true;
+    snapshot.games[1].dormant.reason = 'All drops earned';
+    fire();
+    check(summary().includes('6 of 6 tracked drops claimed') && stat('remaining') === '1', 'confirmed claims missed');
+    for (const dormant of [snapshot.games[1].dormant, null]) {
+      snapshot.games[1].dormant = dormant;
+      fire();
+      checkColor('Complete', (r, g, b) => b > g && b > r + 50);
+    }
+    rewards.drops = campaign.drops;
+    snapshot.games[1].kickstart = { streamer: 'averse', displayName: 'Averse' };
+    fire();
+    check(badge().textContent === 'Verify drops' && game('2').querySelector('.kickstart-text').textContent.includes('inventory'),
+      'verification prompt does not explain missing Twitch progress');
+    snapshot.games[1].kickstart = null;
+    fire();
     game('2').querySelector('.name').click();
     check(disclosure('2').getAttribute('aria-expanded') === 'true' && game('2').querySelector('.campaigns'), 'title did not open drops');
     game('2').querySelector('.drop').click();
@@ -206,6 +247,7 @@ try {
     nowCard.click();
     check(nowCard.querySelector('.drop'), 'stream card did not reopen');
     check(pill('2')?.matches('.ok') && pill('2').textContent === 'Farming', 'missing farming pill');
+    checkColor('Farming', (r, g, b) => g > r && g > b);
     check(pill('1')?.matches('.warn') && pill('1').textContent === 'Dormant', 'missing dormant pill');
     check(!game('1').textContent.includes('Dormant:'), 'old dormancy line remains');
     const tip = () => document.getElementById(pill('1').getAttribute('aria-describedby'));
@@ -328,6 +370,19 @@ try {
   }, cdn);
   await checkPoster('1', 'missing-40x53.jpg');
   await checkPoster('3', '1630982727_IGDB-240x320.jpg');
+  await page.evaluate(() => {
+    const covers = [...document.querySelectorAll('.game > img, #linking img')];
+    window.fireSnapshot();
+    if (covers.some(img => !img.isConnected)) throw new Error('Idle update replaced game covers');
+    window.sample.games[1].campaigns[0].drops[0].current = 34;
+    window.fireSnapshot();
+    if (covers.some(img => !img.isConnected || !img.naturalWidth)) throw new Error('Progress update reset loaded covers');
+    if (!document.querySelector('.game[data-id="2"]').textContent.includes('34/60')) throw new Error('Live progress stopped');
+    window.sample.games[2].boxArtURL = window.sample.games[1].boxArtURL;
+    window.fireSnapshot();
+    if (!covers[0].isConnected || !covers[1].isConnected) throw new Error('One new poster reset unrelated covers');
+  });
+  await checkPoster('3', '515025-240x320.jpg');
   console.log('Dashboard checks passed.');
 } finally {
   await browser.close();
