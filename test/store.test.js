@@ -207,6 +207,47 @@ test('a reward awarded before the drop started does not count as claimed', () =>
   assert.equal(store.farmableCampaigns('263490').length, 1);
 });
 
+test('earned reward confirmations resolve finished drops for the matching account and campaign', () => {
+  const store = finishedCampaign([]);
+  store.applyProgress('x1', 120, 120);
+  store.applyProgress('x2', 180, 180);
+  assert.equal(store.dormantReason(RUST.id), 'Awaiting claim confirmation');
+  const award = (itemId, campaignId, status = 'CLAIMED') => ({
+    node: { id: 'award-' + itemId, item: { id: itemId }, campaign: { id: campaignId }, status },
+  });
+  const inventory = (id, edges) => ({ data: { currentUser: { id, inventory: {
+    dropCampaignsInProgress: [], earnedDropRewards: { edges },
+  } } } });
+  store.ingest(inventory('alice', [
+    award('b1', 'e1'), award('b2', 'other'), award('b2', 'e1', 'EARNED'),
+  ]));
+  assert.equal(store.drops.get('x1').claimed, true);
+  assert.equal(store.drops.get('x2').claimed, false);
+  store.ingest(inventory('alice', [award('b2', 'e1')]));
+  assert.equal(store.dormantReason(RUST.id), 'All drops earned');
+
+  store.ingest(inventory('bob', []));
+  store.ingest({ id: 'e1', game: RUST, timeBasedDrops: [
+    { id: 'x1', requiredMinutesWatched: 120, benefitEdges: [{ benefit: { id: 'b1' } }] },
+  ] });
+  assert.equal(store.drops.get('x1').claimed, false);
+});
+
+test('earned rewards cannot distinguish tiers with the same benefit', () => {
+  const store = new Store();
+  const tier = (id, isClaimed) => ({
+    id, requiredMinutesWatched: 120, self: { currentMinutesWatched: 120, isClaimed },
+    benefitEdges: [{ benefit: { id: 'shared-benefit' } }],
+  });
+  store.ingest({ currentUser: { id: 'alice', inventory: {
+    dropCampaignsInProgress: [{ id: 'e1', game: RUST, timeBasedDrops: [tier('first', true), tier('second', false)] }],
+    earnedDropRewards: { edges: [{ node: { id: 'shared-benefit', status: 'CLAIMED', campaign: { id: 'e1' } } }] },
+  } } });
+  assert.equal(store.drops.get('first').claimed, true);
+  assert.equal(store.drops.get('second').claimed, false);
+  assert.equal(store.dormantReason(RUST.id), 'Awaiting claim confirmation');
+});
+
 test("Twitch's integrity refusal of the campaigns list is recorded", () => {
   const store = new Store();
   const since = Date.now();
