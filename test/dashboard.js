@@ -144,6 +144,27 @@ try {
       checkColor('Complete', (r, g, b) => b > g && b > r + 50);
     }
     rewards.drops = campaign.drops;
+    const beta = snapshot.games[1];
+    beta.campaigns = [];
+    beta.listings = [];
+    fire();
+    check(badge().textContent === 'No campaign listed', 'empty selected game queued');
+    beta.listings = [{ ...listing, upcoming: false, drops: [{ id: 'watch', minutes: 60 }] }];
+    beta.dormant = { reason: 'Awaiting Twitch inventory', nextCheckAt: now + 60_000 };
+    fire();
+    check(badge().textContent === 'Awaiting inventory' && game('2').textContent.includes('1 public campaign'),
+      'public listing presented as a farming target');
+    beta.listings[0].completed = true;
+    fire();
+    check(badge().textContent === 'Complete' && game('2').textContent.includes('1 completed campaign'),
+      'historically completed listing still presented as active');
+    beta.listings.push({ ...listing, upcoming: false });
+    fire();
+    check(badge().textContent === 'Subscription required' && game('2').textContent.includes('1 subscription campaign'),
+      'remaining Rust subscription badge presented as watchable');
+    beta.campaigns = [rewards];
+    beta.listings = [listing];
+    beta.dormant = null;
     snapshot.games[1].kickstart = { streamer: 'averse', displayName: 'Averse' };
     fire();
     check(badge().textContent === 'Verify drops' && game('2').querySelector('.kickstart-text').textContent.includes('inventory'),

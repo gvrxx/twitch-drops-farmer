@@ -31,9 +31,11 @@ export function parseCatalog(feed) {
         if (id && seen.has(id)) return [];
         if (id) seen.add(id);
         const benefit = d?.benefitEdges?.[0]?.benefit;
+        const ids = Array.isArray(d.benefitEdges) ? d.benefitEdges.map(e => e?.benefit?.id) : [];
         const name = label(benefit?.name) || label(d?.name);
         return name ? [{
           id, name, image: image(benefit?.imageAssetURL),
+          benefitIds: ids.length && ids.every(validId) ? ids : undefined,
           minutes: count(d.requiredMinutesWatched), subs: count(d.requiredSubs),
           start: Date.parse(d.startAt) || start, end: Date.parse(d.endAt) || end,
         }] : [];
@@ -199,6 +201,7 @@ export class Catalog {
 export function publicWatchFrom(c, now) {
   let next = Infinity;
   for (const d of c.drops) {
+    if (d.claimed) continue;
     const from = Math.max(now, c.start, d.start ?? c.start);
     if (!d.subs && d.minutes > 0 && Math.min(d.end ?? c.end, c.end) - from >= d.minutes * MINUTE) {
       next = Math.min(next, from);
@@ -214,7 +217,7 @@ export function mergeDrops(listing, inventory) {
   const remaining = new Map(inventory.map((drop) => [drop.id, drop]));
   const drops = listing.drops.map((reward) => {
     const personal = reward.id && remaining.get(reward.id);
-    if (!personal) return { ...reward, publicOnly: true };
+    if (!personal) return reward.claimed ? { ...reward, required: reward.minutes } : { ...reward, publicOnly: true };
     remaining.delete(reward.id);
     return {
       ...personal,

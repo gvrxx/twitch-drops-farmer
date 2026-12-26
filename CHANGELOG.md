@@ -2,6 +2,12 @@
 
 Each version is published on the [Releases page](https://github.com/gvrxx/twitch-drops-farmer/releases), with a Docker image tagged the same. The version the app is running shows next to its name on the dashboard.
 
+## 1.2.6 (2026-12-26)
+
+- Reserve **Queued** for games with a farming target. The dashboard identifies public listings, completed campaigns and subscription-only rewards separately.
+- Match public rewards against the signed-in account's Twitch claim history, including after a completed campaign disappears from inventory. Historical campaign references no longer start stream trials.
+- Skip subscription-only rewards when selecting a stream to watch.
+
 ## 1.2.5 (2026-12-18)
 
 - Recognize claims confirmed in Twitch's earned rewards history, so matching drops can move from **Awaiting claim** to **Claimed**.

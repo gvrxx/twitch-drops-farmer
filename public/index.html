@@ -699,10 +699,14 @@
   }
 
   const hasCatalog = () => ['ready', 'cached'].includes(state.catalog?.status);
-  const hasActive = (g) => g.campaigns.length > 0 || g.listings?.some((c) => !c.upcoming);
+  const campaignComplete = (c) => c.drops.length > 0 && c.drops.every(d => d.claimed && !d.publicOnly);
+  function subscriptionOnly(c) {
+    const remaining = (c.drops ?? []).filter(d => !d.claimed);
+    return remaining.length > 0 && remaining.every(d => d.subs > 0 && !(d.required ?? d.minutes));
+  }
+  const hasActive = (g) => g.campaigns.some(c => !campaignComplete(c)) || g.listings?.some(c => !c.upcoming && !c.completed);
   function isComplete(g) {
-    return g.campaigns.length > 0 && !g.listings?.some((c) => !c.upcoming)
-      && g.campaigns.every((c) => c.drops.length && c.drops.every((d) => d.claimed && !d.publicOnly));
+    return !hasActive(g) && (g.campaigns.length > 0 || g.listings?.some(c => !c.upcoming && c.completed));
   }
   const filters = {
     All: () => true,
@@ -737,7 +741,7 @@
     const when = c.upcoming ? 'Starts ' + new Date(c.start).toLocaleString() : deadline(c.end);
     return `<div class="campaign"><strong>${campaignName(c)}</strong>
       <span class="muted">· DropsAlerts · ${when}${c.restricted ? ' · specific channels only' : ''}</span>
-      ${(c.drops ?? []).map(publicReward).join('')}</div>`;
+      ${(c.drops ?? []).map(d => d.claimed ? dropRow(d) : publicReward(d)).join('')}</div>`;
   }
 
   // Selected games in the order the app tries them.
@@ -771,18 +775,28 @@
       if (state.probing?.gameId === g.id) return pill('Probing', 'warn');
       return pill('Farming', 'ok');
     }
+    if (isComplete(g)) return pill('Complete', 'complete');
+    const unfinished = [...g.campaigns.filter(c => !campaignComplete(c)),
+      ...(g.listings ?? []).filter(c => !c.upcoming && !c.completed)];
+    if (unfinished.length && unfinished.every(subscriptionOnly)) return pill('Subscription required');
     if (g.kickstart) return pill('Verify drops', 'warn');
     // Inventory updates can arrive before the farmer recomputes dormancy.
-    if (g.dormant?.reason === 'All drops earned' && !isComplete(g)) {
+    if (g.dormant?.reason === 'All drops earned') {
       return trackedDrops(g.campaigns).some(awaitingClaim) ? pill('Awaiting claim', 'warn') : pill('Dormant', 'warn');
     }
-    if (!g.dormant) return isComplete(g) ? pill('Complete', 'complete') : pill(paused ? 'Paused' : 'Queued');
+    if (!g.dormant) {
+      if (paused) return pill('Paused');
+      if (g.campaigns.some(c => c.farmable && !campaignComplete(c))) return pill('Queued');
+      if (trackedDrops(g.campaigns).some(awaitingClaim)) return pill('Awaiting claim', 'warn');
+      if (hasActive(g)) return pill('Awaiting inventory');
+      if (g.listings?.some(c => c.upcoming)) return pill('Upcoming');
+      return pill(hasCatalog() ? 'No campaign listed' : 'No campaign confirmed');
+    }
 
     const { reason, nextCheckAt } = g.dormant;
     const [text, tone] = reason === 'Game account not linked' ? ['Not linked', 'bad']
-      : reason === 'All drops earned' ? ['Complete', 'complete']
       : reason === 'Awaiting claim confirmation' ? ['Awaiting claim', 'warn']
-      : reason === 'Awaiting Twitch inventory' ? ['Queued', 'neutral']
+      : reason === 'Awaiting Twitch inventory' ? ['Awaiting inventory', 'neutral']
       : ['Dormant', 'warn'];
     const when = new Date(nextCheckAt).toLocaleString([], {
       weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
@@ -822,9 +836,14 @@
       const rank = order.findIndex((s) => s.id === g.id);
       const listings = g.listings ?? [];
       const upcoming = listings.filter((c) => c.upcoming).length;
-      const active = g.campaigns.length + listings.length - upcoming;
-      const summary = active ? `${active} active campaign${active === 1 ? '' : 's'}${upcoming ? ` · ${upcoming} upcoming` : ''}`
-        : upcoming ? `${upcoming} upcoming campaign${upcoming === 1 ? '' : 's'}` : '';
+      const active = g.campaigns.filter(c => !campaignComplete(c));
+      const listed = listings.filter(c => !c.upcoming && !c.completed);
+      const completed = g.campaigns.length - active.length + listings.length - upcoming - listed.length;
+      const activeSubs = active.filter(subscriptionOnly).length;
+      const listedSubs = listed.filter(subscriptionOnly).length;
+      const summary = [[active.length - activeSubs, 'active'], [listed.length - listedSubs, 'public'],
+        [completed, 'completed'], [activeSubs + listedSubs, 'subscription'], [upcoming, 'upcoming']]
+        .filter(([n]) => n).map(([n, label]) => `${n} ${label} campaign${n === 1 ? '' : 's'}`).join(' · ');
       const linkWarningShown = g.dormant?.reason === 'Game account not linked'
         && !g.kickstart && g.campaigns.every((c) => c.accountConnected === false);
       const count = [...g.campaigns, ...listings].reduce((n, c) => n + (c.drops?.length ?? 0), 0);

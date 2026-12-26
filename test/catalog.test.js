@@ -59,6 +59,33 @@ test('matching Twitch campaign takes precedence and public data never changes pr
   assert.equal(store.drops.size, 1);
 });
 
+test('a fresh inventory can confirm listed rewards even after Twitch removes the in-progress campaign', () => {
+  const store = new Store();
+  const reward = (id, benefit) => ({ id, name: id, requiredMinutesWatched: 15,
+    benefitEdges: [{ benefit: { id: benefit } }] });
+  const [listing] = parseCatalog(feed({ ...campaign, timeBasedDrops: [
+    reward('cap', 'b1'), reward('coat', 'b2'), reward('tier1', 'shared'), reward('tier2', 'shared'),
+  ] }));
+  const archive = { id: 'one', __typename: 'DropCampaign', game: { id: '88' } };
+  store.ingest({ currentUser: { id: 'alice', inventory: {
+    dropCampaignsInProgress: [],
+    earnedDropRewards: { edges: ['b1', 'shared'].map(id => ({
+      node: { status: 'CLAIMED', item: { id }, campaign: archive },
+    })) },
+    gameEventDrops: [{ id: 'b2', lastAwardedAt: iso(-1) }],
+  } } });
+  assert.deepEqual(store.farmableCampaigns('88', start), []);
+  const claims = () => store.listingForAccount(listing).drops.filter(d => d.claimed).map(d => d.id);
+  assert.deepEqual(claims(), ['cap', 'coat']);
+  store.setListings([listing]);
+  store.ingest({ id: 'one', game: { id: '88' }, timeBasedDrops: [{ id: 'cap', requiredMinutesWatched: 15 }] });
+  assert.deepEqual(store.farmableCampaigns('88', start), []);
+  store.setListings([]);
+  assert.equal(store.farmableCampaigns('88', start).length, 1);
+  store.ingest({ currentUser: { id: 'bob' } });
+  assert.deepEqual(claims(), []);
+});
+
 test('catalogue corrections update the schedule until Twitch supplies its own requirements', () => {
   const store = new Store();
   const update = (minutes) => store.setListings(parseCatalog(feed({ ...campaign,

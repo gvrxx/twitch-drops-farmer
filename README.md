@@ -356,7 +356,10 @@ You can leave a game selected even when it has no event. A selected game goes do
 | **Verify drops** | Twitch hasn’t shown progress for the campaign. Check eligibility and account linking, then watch the suggested stream in your browser and click **Refresh now**. |
 | **Waiting for next drop to start** | The campaign is active, but the next attainable reward has its own start time. The farmer rechecks when it opens. |
 | **Not enough time left** | The remaining watch requirement exceeds the time left. The app skips the campaign. |
-| **Awaiting Twitch inventory** | A public campaign is available. The app checks Twitch for progress again in five minutes. |
+| **Queued** | The farmer has found a campaign it can farm for this game. |
+| **Subscription required** | All remaining rewards require a subscription and have no watch-time requirement. |
+| **Awaiting inventory** | A campaign is listed and the farmer is waiting for Twitch to confirm what this account can earn. |
+| **No campaign listed** | The catalogue has no current listing for this game. You can leave it selected for future campaigns. |
 | **Can't see its campaigns** | The Twitch fallback list is unavailable. The app will retry. |
 | **Game account not linked** | Click **Link account**, then **Refresh now**. |
 
