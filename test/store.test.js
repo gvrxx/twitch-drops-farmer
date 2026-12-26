@@ -90,6 +90,15 @@ test('campaigns with placeholder drops still count as farmable', () => {
   assert.deepEqual(store.farmableCampaigns('263490').map((c) => c.id), ['c1']);
 });
 
+test('a remaining subscription-only badge cannot queue a completed watch campaign', () => {
+  const store = new Store();
+  store.ingest({ id: 'rustmas', game: RUST, timeBasedDrops: [
+    { id: 'hammer', self: { isClaimed: true } }, { id: 'badge', requiredSubs: 1 },
+  ] });
+  assert.deepEqual(store.farmableCampaigns(RUST.id), []);
+  assert.equal(store.dormantReason(RUST.id), 'Subscription required');
+});
+
 test('channel allow-lists are matched case-insensitively', () => {
   const store = seeded();
   const c1 = store.campaigns.get('c1');

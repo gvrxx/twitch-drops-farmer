@@ -159,7 +159,7 @@ export class Farmer {
         const selected = new Set(this.config.games.map(g => g.id));
         for (const c of this.catalog.listings(now)) {
           if (!selected.has(c.gameId)) continue;
-          const from = publicWatchFrom(c, now);
+          const from = this.#trialStart(c, now);
           if (from > now) wait = Math.min(wait, from - now);
         }
       }
@@ -335,7 +335,7 @@ export class Farmer {
   #trialStart(c, now) {
     const known = this.store.campaigns.get(c.id);
     if (known && (this.store.isActive(known, now) || ['EXPIRED', 'DISABLED'].includes(known.status))) return Infinity;
-    return publicWatchFrom(c, now);
+    return publicWatchFrom(this.store.listingForAccount(c), now);
   }
 
   #candidates(gameId, now) {

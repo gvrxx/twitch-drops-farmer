@@ -580,6 +580,20 @@ for (const reason of ['raid', 'category switch', 'player error']) {
 
 const publicEvent = { id: 'c1', gameId: 'g1', start: 0, end: Infinity, drops: [{ id: 'd', minutes: 60 }] };
 
+test('a claimed reward in a still-listed campaign does not start another stream trial', async () => {
+  const catalog = { listings: () => [{ ...publicEvent, drops: [{ id: 'd', minutes: 60, benefitIds: ['cap'] }] }] };
+  const { farmer, calls, stop } = setup({ catalog, streams: [stream], prepare(browser) {
+    browser.inventory = { currentUser: { inventory: { dropCampaignsInProgress: [], earnedDropRewards: {
+      edges: [{ node: { status: 'CLAIMED', campaign: { id: 'c1' }, item: { id: 'cap' } } }],
+    } } } };
+  } });
+  try {
+    await until(() => farmer.phase === 'idle' || farmer.probing);
+    assert.equal(calls.findStreams, 0);
+    assert.equal(farmer.probing, null);
+  } finally { await stop(); }
+});
+
 test('a failed inventory check during a trial does not trigger a verification alert or cooldown', async t => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
   const ks = memKickstartState();

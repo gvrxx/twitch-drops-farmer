@@ -53,6 +53,23 @@ export class Store {
     return listing.drops.find(d => d.id === drop.id);
   }
 
+  // Match inventory awards after a completed campaign disappears from Twitch's in-progress list.
+  #listingClaimed(listing, drop) {
+    const ids = drop.benefitIds;
+    if (!drop.id || !ids?.length || listing.drops.some(other =>
+      other !== drop && other.benefitIds?.some(id => ids.includes(id)))) return false;
+    const earned = this.#earnedBenefits.get(listing.id);
+    return ids.every(id => {
+      const awarded = this.rewards.get(id);
+      return earned?.has(id) || (awarded >= (drop.start ?? listing.start) && awarded <= (drop.end ?? listing.end));
+    });
+  }
+
+  listingForAccount(listing) {
+    if (!this.rewards.size && !this.#earnedBenefits.has(listing.id)) return listing;
+    return { ...listing, drops: listing.drops.map(d => this.#listingClaimed(listing, d) ? { ...d, claimed: true } : d) };
+  }
+
   // Keep Twitch's values separate so a corrected or removed listing replaces only public hints.
   #updateRequirements(drop) {
     const reward = this.#listedReward(drop);
@@ -210,6 +227,8 @@ export class Store {
 
     for (const [key, value] of Object.entries(node)) {
       if (key === 'timeBasedDrops') continue;
+      // Campaign references inside award history are receipts, not current campaigns.
+      if (key === 'earnedDropRewards' || key === 'gameEventDropsConnection' || key === 'gameEventDrops') continue;
       const dirStreams = inDirectoryStreams || (type === 'Game' && key === 'streams');
       if (value && typeof value === 'object') this.#walk(value, campaignId, dirStreams);
     }
@@ -294,7 +313,11 @@ export class Store {
   }
 
   campaignDrops(campaign) {
-    return campaign.dropIds.map((id) => this.drops.get(id)).filter(Boolean);
+    return campaign.dropIds.map(id => this.drops.get(id)).filter(Boolean).map(d => {
+      if (d.claimed || d.benefitIds?.length) return d;
+      const reward = this.#listedReward(d);
+      return reward && this.#listingClaimed(this.#listings.get(campaign.id), reward) ? { ...d, claimed: true } : d;
+    });
   }
 
   isActive(campaign, now = Date.now()) {
@@ -307,6 +330,7 @@ export class Store {
   // Earliest time watching can still earn this drop. Twitch dates take precedence
   // over matching public metadata, which may change between catalogue scans.
   #watchFrom(campaign, d, now) {
+    if (d.subs && !d.required) return null;
     if (d.claimed || (d.required != null && d.current >= d.required)) return null;
     const reward = this.#listedReward(d);
     const start = d.startAt ? Date.parse(d.startAt) : reward?.start;
@@ -325,7 +349,7 @@ export class Store {
   // when neither source knows its requirements.
   #undetailedStart(c, now) {
     const listing = this.#listings.get(c.id);
-    return listing && listing.gameId === c.gameId && listing.drops.length ? publicWatchFrom(listing, now) : now;
+    return listing && listing.gameId === c.gameId && listing.drops.length ? publicWatchFrom(this.listingForAccount(listing), now) : now;
   }
 
   nextDropStart(gameId, now = Date.now()) {
@@ -363,6 +387,7 @@ export class Store {
       .flatMap((c) => this.campaignDrops(c)).filter((d) => !d.claimed);
     if (remaining.some(d => !d.subs && d.required > 0 && d.current >= d.required)) return 'Awaiting claim confirmation';
     if (remaining.some(d => d.current < d.required)) return 'Not enough time left';
+    if (remaining.length && remaining.every(d => d.subs && !d.required)) return 'Subscription required';
     return active.some((c) => c.accountConnected === false) ? 'Game account not linked' : 'All drops earned';
   }
 

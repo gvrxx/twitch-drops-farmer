@@ -123,7 +123,7 @@ function addGameToConfig(game) {
 function snapshot() {
   const now = Date.now();
   const selected = new Map(config.games.map((g, i) => [g.id, i]));
-  const entries = catalog?.listings(now) ?? [];
+  const entries = (catalog?.listings(now) ?? []).map(c => store.listingForAccount(c));
   const byId = new Map(entries.map((c) => [c.id, c]));
   const listings = groupListings(entries, store, now);
   const gameIds = new Set([...selected.keys(), ...listings.keys()]);
@@ -163,6 +163,7 @@ function snapshot() {
       // Only selected games need reward artwork and requirements on every event.
       listings: publicCampaigns.map(({ id: campaignId, name, start, end, restricted, drops }) => ({
         id: campaignId, name, start, end, restricted, upcoming: start > now,
+        completed: drops.length > 0 && drops.every(d => d.claimed),
         drops: selected.has(id) ? drops : undefined,
       })),
       priority: selected.get(id) ?? null,
